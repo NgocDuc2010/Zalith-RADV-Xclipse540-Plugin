@@ -5,123 +5,193 @@ import com.launchers_plugin.renderer.buildscript.legacyManifest
 import com.launchers_plugin.renderer.buildscript.nativePath
 import com.launchers_plugin.renderer.buildscript.renderer
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
+
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.isFile) f.inputStream().use { load(it) }
+}
+val releaseKeystorePath = System.getenv("RADV_KEYSTORE_PATH")
+    ?: keystoreProps.getProperty("storeFile")
+val releaseStorePassword = System.getenv("RADV_KEYSTORE_PASSWORD")
+    ?: keystoreProps.getProperty("storePassword")
+val releaseKeyAlias = System.getenv("RADV_KEY_ALIAS")
+    ?: keystoreProps.getProperty("keyAlias")
+val releaseKeyPassword = System.getenv("RADV_KEY_PASSWORD")
+    ?: keystoreProps.getProperty("keyPassword")
+val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank() &&
+    file(releaseKeystorePath).isFile
 
 plugins {
     id("com.launchers_plugin.renderer.dsl")
     alias(libs.plugins.android.application)
-    id("com.google.devtools.ksp")
-    id("kotlinx-serialization")
 }
 
 android {
-    namespace = "com.launchers_plugin.renderer"
-    compileSdk = 34
+    namespace = "com.zalith.renderer.radv.xclipse540"
+    compileSdk = 35
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "com.launchers_plugin.renderer"
+        applicationId = "com.zalith.renderer.radv.xclipse540"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 35
+        versionCode = 190
+        versionName = "1.9.0-xclipse540"
+
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/jni/CMakeLists.txt")
+            version = "3.31.6"
+        }
     }
 
     buildFeatures {
         resValues = true
     }
 
-    packagingOptions {
+    packaging {
         jniLibs {
             useLegacyPackaging = true
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            isMinifyEnabled = false
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
         configureEach {
-            //应用名
-            //app name
-            resValue("string","app_name","XXX Renderer")
-            //包名后缀
-            //package name Suffix
-            applicationIdSuffix = ".xxx"
+            val pluginDisplayName = "RADV Xclipse 540 (Galaxy A56)"
+            resValue("string", "app_name", pluginDisplayName)
 
-            //新架构的渲染器配置
+            // Zalith Launcher 2 Renderer Plugin V2 config
             resValue("string", "config", buildJsonValue {
                 renderer(
-                    displayName = "MobileGL Espryt",
-                    rendererId = "opengles3",
-                    rendererGLPath = "libMobileGL.so",
-                    rendererEGLPath = nativePath("libMobileGL.so"),
-                    dlopenLibPaths = emptyList(), // 如需 dlopen，请尽量使用 nativePath 拼接库的绝对路径
+                    displayName = pluginDisplayName,
+                    rendererId = "opengles3_desktopgl",
+                    rendererGLPath = nativePath("libradv_glxshim.so"),
+                    rendererEGLPath = nativePath("libEGL_mesa.so"),
+                    dlopenLibPaths = listOf(
+                        nativePath("libc++_shared.so"),
+                        nativePath("libglapi.so"),
+                        nativePath("libcutils.so"),
+                        nativePath("libglxshim.so"),
+                    ),
                     env = buildEnvs {
                         normal("LIBGL_ES", "3")
+                        normal("LIBGL_DRIVERS_PATH", nativePath(""))
+                        normal("MESA_LOADER_DRIVER_OVERRIDE", "zink")
+                        normal("GALLIUM_DRIVER", "zink")
+                        normal("MESA_ANDROID_NO_KMS_SWRAST", "1")
+                        normal("RADV_PERFTEST", "gpl")
+                        normal("MESA_SHADER_CACHE_MAX_SIZE", "512M")
+                        normal("MESA_SHADER_CACHE_DISABLE", "false")
+                        normal("MESA_GL_VERSION_OVERRIDE", "4.6")
+                        normal("MESA_GLSL_VERSION_OVERRIDE", "460")
+                        normal("force_glsl_extensions_warn", "true")
+                        normal("allow_higher_compat_version", "true")
+                        normal("allow_glsl_extension_directive_midshader", "true")
+                        normal("VK_ICD_FILENAMES", nativePath("radv_icd.aarch64.json"))
+                        normal("VK_DRIVER_FILES", nativePath("radv_icd.aarch64.json"))
 
-                        // 可配置的环境变量
-                        // 根据预设值自由选择值的环境变量
-                        selectable(
-                            key = "MOBILEGL_BACKEND_TYPE",
-                            // 可选：该环境变量配置项的标题
-                            // 在 AndroidManifest.xml 中增加 meta-data，指向本插件的本地化资源
-                            title = RendererConfig.MetaString("title_backend_type"),
-                            items = RendererConfig.EnvItems(
-                                defaultValue = "DirectGLES", // 默认选择的环境变量（启动器默认将其视作可选项之一，不必添加到values）
-                                // 所有可选的环境变量配置项
-                                values = buildList {
-                                    add("DirectVulkan")
-                                }
-                            )
+                        toggleable(
+                            key = "RADV_XCLIPSE_DCC",
+                            value = "0",
+                            toggle = false,
+                            title = RendererConfig.MetaString("title_disable_dcc"),
+                        )
+                        toggleable(
+                            key = "RADV_XCLIPSE_LOG",
+                            value = "1",
+                            toggle = false,
+                            title = RendererConfig.MetaString("title_radv_log"),
                         )
                     },
-                    minMCVer = null, // Minecraft 版本号，如 "1.17"
+                    minMCVer = null,
                     maxMCVer = null,
                 )
             })
 
+            // Driver Plugin metadata (Zalith / FCL custom Vulkan driver slot)
+            manifestPlaceholders["driver"] = "RADV Xclipse 540 (Mesa 27.0.0-devel)"
+            manifestPlaceholders["driverLib"] = "libvulkan_radeon.so"
+            manifestPlaceholders["driverGpu"] = "any"
 
-            // 兼容旧版渲染器插件架构
+            // Legacy FCL / Zalith v1 renderer plugin compatibility
             manifestPlaceholders.putAll(legacyManifest {
-                // 渲染器在启动器内显示的名称
-                displayName     = "MobileGL Espryt"
-                // 渲染器的具体定义
-                // 旧版格式为        名称:渲染器库名:EGL库名
-                // 此处方便配置拆解为  rendererName:rendererLib:eglLib
-                rendererName    = "MobileGL Espryt"
-                rendererLib     = "libMobileGL.so"
-                eglLib          = "/libMobileGL.so"
-                // 最小支持的MC版本
-                minMCVer        = ""
-                // 最大支持的MC版本
-                maxMCVer        = ""
+                displayName = pluginDisplayName
+                rendererName = pluginDisplayName
+                rendererLib = "libradv_glxshim.so"
+                eglLib = "/libEGL_mesa.so"
+                minMCVer = ""
+                maxMCVer = ""
 
-                // 特殊Env
-                // DLOPEN=libxxx.so 用于加载额外库文件
-                // 如果有多个库,可以使用","隔开,例如  DLOPEN=libxxx.so,libyyy.so
-                boatEnv {
-                    put("LIBGL_ES", "3")
-                    put("POJAV_RENDERER", "opengles3")
-                    put("MOBILEGL_BACKEND_TYPE", "DirectGLES")
-                }
-                pojavEnv {
-                    put("LIBGL_ES", "3")
-                    put("POJAV_RENDERER", "opengles3")
-                    put("MOBILEGL_BACKEND_TYPE", "DirectGLES")
-                }
+                val commonEnv = linkedMapOf(
+                    "POJAV_RENDERER" to "opengles3_desktopgl",
+                    "DLOPEN" to "libc++_shared.so,libglapi.so,libcutils.so,libglxshim.so",
+                    "LIBGL_ES" to "3",
+                    "MESA_LOADER_DRIVER_OVERRIDE" to "zink",
+                    "GALLIUM_DRIVER" to "zink",
+                    "MESA_ANDROID_NO_KMS_SWRAST" to "1",
+                    "RADV_PERFTEST" to "gpl",
+                    "MESA_SHADER_CACHE_MAX_SIZE" to "512M",
+                    "MESA_SHADER_CACHE_DISABLE" to "false",
+                    "MESA_GL_VERSION_OVERRIDE" to "4.6",
+                    "MESA_GLSL_VERSION_OVERRIDE" to "460",
+                    "force_glsl_extensions_warn" to "true",
+                    "allow_higher_compat_version" to "true",
+                    "allow_glsl_extension_directive_midshader" to "true",
+                )
+                boatEnv { putAll(commonEnv) }
+                pojavEnv { putAll(commonEnv) }
             })
         }
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 }
 
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_1_8)
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="title_backend_type">Configure the rendering backend.</string>
+    <string name="plugin_status_summary">Zalith Launcher 2 Renderer Plugin\nTarget: Samsung Galaxy A56 (Exynos 1580 / AMD Xclipse 540 RDNA 3)\nDriver: Mesa RADV 27.0.0-devel (Vulkan 1.4.368) + Kopper Zink (GL 4.6)\nABI: arm64-v8a\nNote: Disable SFPEW when using OpenGL/Zink.</string>
+    <string name="title_disable_dcc">Disable DCC compression (fix black/flickering textures if needed)</string>
+    <string name="title_radv_log">Enable RADV Xclipse diagnostic logcat ([BUILD] Mesa 27.0.0-devel)</string>
 </resources>

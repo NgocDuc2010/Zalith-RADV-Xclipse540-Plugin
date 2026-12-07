@@ -1,163 +1,134 @@
-# RendererPlugin V2
+# RADV Xclipse 540 Renderer Plugin for Zalith Launcher 2
 
-安卓端 Minecraft Java 版启动器的**渲染器插件**模板  
-本模板提供了一套 Kotlin DSL，用于在构建阶段将渲染器配置序列化为 JSON 并写入应用字符串资源  
-启动器通过读取 `AndroidManifest.xml` 中的 `meta-data` 来识别插件并加载渲染器库  
+A dedicated, high-performance **Mesa RADV + Kopper Zink** renderer and Vulkan driver plugin for **Zalith Launcher 2**, engineered specifically for **Samsung Galaxy A56** (Exynos 1580 / AMD Xclipse 540 RDNA 3 GPU, Android 15+, `arm64-v8a`).
 
-## 使用模板
+## Overview
 
-在 [AndroidManifest.xml](./app/src/main/AndroidManifest.xml) 中添加插件标记
+Samsung's stock Android Vulkan driver on Exynos/Xclipse devices has shader compiler quirks and limited compatibility with desktop OpenGL translation layers like Zink. This plugin bundles **Mesa RADV (`radv-xclipse` v1.9.0 / Mesa 27.0.0-devel)** alongside **Kopper Zink** and a lightweight, pure-C Android 15+ native linker bridge (`libradv_glxshim.so` + `libradv_linkerhook.so`) that injects `libvulkan_radeon.so` cleanly into Zalith Launcher 2 without root access.
 
-```xml
-<!-- 引用新架构渲染器配置 -->
-<meta-data
-    android:name="fclPlugin_V2"
-    android:resource="@string/config" />
+### Verified Real-Device Results
 
-<!-- 可选：兼容旧版插件架构 -->
-<!-- 如插件支持新架构，启动器不会同时加载旧版本配置 -->
-<meta-data
-    android:name="fclPlugin"
-    android:value="true" />
+Tested on physical **Samsung Galaxy A56 (`SM-A566B`, SoC `s5e8855`, `arm64-v8a`, Android 17 / API 37)** running **Zalith Launcher 2 (v2.9.2)** with **Minecraft 26.3 Fabric (Sodium + Iris + ImmediatelyFast)**:
+
+| Mode | Detected Device / Driver | Result |
+|---|---|---|
+| **OpenGL (Kopper Zink -> RADV)** | `zink (AMD Radeon Graphics (RADV ARIEL))` / `OpenGL 4.6 (Core Profile) Mesa 23.0.4` | DSA enabled, zero shader compile errors, stable overworld pipeline |
+| **Native Vulkan (MC 26.3+)** | `AMD Radeon Graphics (RADV ARIEL)` / `Vulkan 1.4.368 radv Mesa 27.0.0-devel (git-cc87fdf712)` | `VK_EXT_graphics_pipeline_library`, Iris geometry & tessellation shaders active, world loaded in `12.9s` |
+
+## Technical Architecture
+
+### How RADV Injection Works Without Root
+1. Zalith Launcher 2 loads the plugin via `fclPlugin_V2` metadata and calls `dlopen()` on `libradv_glxshim.so` (`rendererGLPath`) before launching the JVM.
+2. `libradv_glxshim.so`'s constructor resolves its own `nativeLibraryDir`, creates an isolated shader cache directory (`<TMPDIR>/radv_xclipse540_cache`), writes a live `radv_icd.aarch64.json` pointing to `libvulkan_radeon.so`, and preloads self-contained Mesa dependencies (`libc++_shared.so`, `libglapi.so`, `libcutils.so`) with `RTLD_LOCAL`.
+3. `radv_nsbypass.c` resolves internal Android linker namespace APIs on AArch64 (handling both `BL`/`B` trampolines and page boundaries) and creates an isolated `radv_xclipse_ns` namespace with access to `/system/lib64` (`libhardware.so`, `libsync.so`).
+4. `libradv_linkerhook.so` (`-Wl,-z,global`) is loaded into `radv_xclipse_ns` alongside `libvulkan_radeon.so`. A unique SONAME-patched copy of `/system/lib64/libvulkan.so` is loaded via `memfd_create` (with automatic `TMPDIR` fallback), redirecting Samsung's `vulkan.samsung.so` HAL lookup directly to `libvulkan_radeon.so`.
+5. The hooked `libvulkan.so` handle is exported to `VULKAN_PTR`, which is consumed automatically by both **Kopper Zink (`libzink_dri.so`)** and **LWJGL / SDL3 native Vulkan**.
+6. `rendererId` is set to `opengles3_desktopgl` so Zalith Launcher 2 binds desktop `EGL_OPENGL_API` via zero-copy `gl_bridge` without overwriting `VULKAN_PTR`.
+
+### Packaged Native Libraries (`lib/arm64-v8a/`)
+
+All libraries are packaged with `useLegacyPackaging = true` and `android:extractNativeLibs="true"` for direct extraction into `nativeLibraryDir`, audited with `llvm-readelf -d` (zero unresolved `NEEDED` entries):
+
+| Library | Size | Alignment | Role |
+|---|---:|---|---|
+| `libvulkan_radeon.so` | 18.02 MB | 16 KB (`0x4000`) | Mesa RADV 27.0.0-devel Vulkan 1.4.368 ICD/HAL (`ARIEL` / Xclipse 540) |
+| `libzink_dri.so` | 12.51 MB | 4 KB | Mesa Gallium Zink DRI driver (OpenGL 4.6 over Vulkan, Kopper WSI) |
+| `libc++_shared.so` | 1.37 MB | 16 KB | Stripped NDK r29 C++ runtime satisfying `libcutils.so` |
+| `libglapi.so` | 404 KB | 4 KB | Mesa GLAPI dispatch table |
+| `libEGL_mesa.so` | 303 KB | 4 KB | Mesa EGL implementation (`rendererEGLPath`) |
+| `libglxshim.so` | 262 KB | 4 KB | Desktop OpenGL `glXGetProcAddress` shim |
+| `libcutils.so` | 21 KB | 4 KB | Android cutils dependency for Mesa/Zink |
+| `libradv_glxshim.so` | 17 KB | 16 KB (`0x4000`) | Native bootstrap (`VULKAN_PTR`, cache/ICD init) & GLX proxy |
+| `libradv_linkerhook.so` | 5.7 KB | 16 KB (`0x4000`) | Global namespace hook redirecting `vulkan.*.so` -> `libvulkan_radeon.so` |
+
+## RDNA 3 Environment Configuration
+
+### Fixed Performance & Compatibility Variables
+
+| Variable | Value | Purpose |
+|---|---|---|
+| `MESA_LOADER_DRIVER_OVERRIDE` | `zink` | Forces Mesa EGL to load `libzink_dri.so` |
+| `GALLIUM_DRIVER` | `zink` | Forces Gallium backend to Zink |
+| `MESA_ANDROID_NO_KMS_SWRAST` | `1` | Prevents software rasterizer fallback |
+| `RADV_PERFTEST` | `gpl` | Enables Graphics Pipeline Library to eliminate shader compile stutter |
+| `MESA_SHADER_CACHE_MAX_SIZE` | `512M` | Large persistent shader cache in `<TMPDIR>/radv_xclipse540_cache` |
+| `MESA_SHADER_CACHE_DISABLE` | `false` | Explicitly keeps Mesa shader disk cache enabled |
+| `MESA_GL_VERSION_OVERRIDE` | `4.6` | Exposes OpenGL 4.6 Core Profile for Sodium / Iris Shaders |
+| `MESA_GLSL_VERSION_OVERRIDE` | `460` | Exposes GLSL 4.60 |
+| `force_glsl_extensions_warn` | `true` | Downgrades missing `#extension` directives in mod shaders from error to warning |
+| `allow_higher_compat_version` | `true` | Improves compatibility with legacy OpenGL contexts |
+| `allow_glsl_extension_directive_midshader` | `true` | Allows mid-shader `#extension` blocks used by Iris / OptiFine shader packs |
+| `VK_ICD_FILENAMES` / `VK_DRIVER_FILES` | `<cache>/radv_icd.aarch64.json` | Points Khronos-compatible Vulkan loaders to `libvulkan_radeon.so` |
+
+### Configurable Toggles in Zalith Launcher 2 UI
+
+- **Disable DCC (`RADV_XCLIPSE_DCC=0`)** — Off by default (DCC stays active for maximum RDNA 3 bandwidth). Enable if you encounter black, corrupted, or flickering textures.
+- **Enable RADV Logcat (`RADV_XCLIPSE_LOG=1`)** — Off by default. Enable to print `[BUILD] Mesa 27.0.0-devel` and `[ARM]` runtime diagnostics to `logcat`.
+
+## Installation & Setup
+
+1. Download the signed release APK (`RADV-Xclipse540-v1.9.0-release.apk`) from **Releases** and install it on your Galaxy A56.
+2. *(Optional)* Open the installed plugin app once to confirm `Native libs extracted: 9` in `nativeLibraryDir`.
+3. Open **Zalith Launcher 2** -> **Settings** -> **Renderer**.
+4. Select **`RADV Xclipse 540 (Galaxy A56)`**.
+5. **Important:** Disable **SFPEW** when running OpenGL/Zink (SFPEW is meant for GLES wrappers like MobileGlues and is unnecessary with Mesa OpenGL 4.6).
+6. Launch Minecraft. Both OpenGL/Zink (e.g., 1.17–1.21.11, 26.3 OpenGL) and Minecraft 26.3+ Native Vulkan will automatically route through RADV Xclipse 540.
+
+## Troubleshooting
+
+- **Black or flickering textures:** Enable the `Disable DCC compression` toggle inside Zalith Launcher 2's renderer settings for this plugin (`RADV_XCLIPSE_DCC=0`).
+- **Verify RADV is active:** Enable `Enable RADV Xclipse diagnostic logcat` (`RADV_XCLIPSE_LOG=1`) and run:
+  ```bash
+  adb logcat -d | grep -iE "RADV-|RADV_BUILD|RADV_ARM|zink"
+  ```
+  Look for `Redirecting sphal vulkan.samsung.so -> libvulkan_radeon.so` and `[BUILD] Mesa 27.0.0-devel`.
+- **Force fallback to stock Samsung driver (debugging only):** Set `RADV_XCLIPSE_FORCE_SYSTEM=1` in custom environment variables.
+- **Upgrading between Debug and Release APKs:** Uninstall the previous variant before installing a differently signed APK.
+
+## Building from Source
+
+### Prerequisites
+- **JDK:** 21
+- **Android SDK:** Platform 35, Build-Tools `35.0.0`
+- **Android NDK:** `29.0.14206865`
+- **CMake:** `3.31.6`
+
+### Commands
+
+```bash
+# Debug build
+./gradlew assembleDebug
+
+# Signed Release build (R8 Full Mode + APK Signature Scheme v2/v3)
+./gradlew assembleRelease
 ```
 
-启用 `resValues`，否则配置字符串无法正常写入
-
-```kotlin
-android {
-    buildFeatures {
-        resValues = true
-    }
-}
+To sign Release builds with your own keystore, either export environment variables:
+```bash
+export RADV_KEYSTORE_PATH="/path/to/release.jks"
+export RADV_KEYSTORE_PASSWORD="..."
+export RADV_KEY_ALIAS="..."
+export RADV_KEY_PASSWORD="..."
 ```
-
-放置渲染器库  
-将编译好的 `.so` 文件放入 `app/src/main/jniLibs/` 对应的 ABI 目录：
-
-``` txt
-app/src/main/jniLibs/
-├── arm64-v8a/
-│   └── libxxx.so
-├── armeabi-v7a/
-│   └── libxxx.so
-├── x86/
-│   └── libxxx.so
-└── x86_64/
-    └── libxxx.so
+or create a gitignored `keystore.properties` file in the repository root:
+```properties
+storeFile=keystore/release.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
 ```
+If no release keystore is configured, `assembleRelease` safely falls back to the debug signing config.
 
-## DSL API 参考
+## Compatibility
 
-### `renderer(...)`
+- **Primary target:** Samsung Galaxy A56 (`SM-A566B`, Exynos 1580, Xclipse 540 `ARIEL`, Android 15+, `arm64-v8a`)
+- **Other Xclipse GPUs supported upstream by `radv-xclipse` v1.9.0:** Xclipse 920 (S22), 530 (A55), 940 (S24), 540 (A56 / Tab S10 FE), 550 (A57), 950 (Z Flip7), 960 (S26). *(Note: Ray tracing is unsupported/broken on 950/960; hardware RT is absent on 540.)*
 
+## Credits & Licenses
 
-| 参数                | 类型             | 说明                                   |
-|-------------------|----------------|--------------------------------------|
-| `displayName`     | `String`       | 在启动器中显示的渲染器名称                        |
-| `rendererId`      | `String`       | 渲染器 ID，启动器将其配置到环境变量 `POJAV_RENDERER` |
-| `rendererGLPath`  | `String`       | 渲染器库路径，使用 `nativePath()` 构建          |
-| `rendererEGLPath` | `String`       | 渲染器 EGL 库路径，使用 `nativePath()` 构建     |
-| `dlopenLibPaths`  | `List<String>` | 需要额外 dlopen 的库路径列表                   |
-| `env`             | `List<Env>`    | 环境变量列表，使用 `buildEnvs()` 构建           |
-| `minMCVer`        | `String?`      | 最低支持的 MC 版本号（如 `"1.17"`），`null` 不限制  |
-| `maxMCVer`        | `String?`      | 最高支持的 MC 版本号，`null` 不限制              |
+- **Plugin template & Gradle DSL:** [ZalithLauncher/RendererPlugin-v2](https://github.com/ZalithLauncher/RendererPlugin-v2)
+- **Mesa RADV Xclipse driver (`libvulkan_radeon.so`):** [JimVulkan/radv-xclipse](https://github.com/JimVulkan/radv-xclipse) (MIT / Mesa; full third-party notices bundled in `app/src/main/assets/RADV_NOTICE.txt`)
+- **Kopper Zink native libraries:** [ZalithLauncher/ZalithLauncher2](https://github.com/ZalithLauncher/ZalithLauncher2)
+- **Android linker namespace bypass & HAL hook design:** Inspired by [bylaws/libadrenotools](https://github.com/bylaws/libadrenotools) & [bylaws/liblinkernsbypass](https://github.com/bylaws/liblinkernsbypass)
 
-### `nativePath(string)`
-
-```kotlin
-nativePath("libXXX.so") // 返回 "**|libXXX.so"
-```
-
-将 `**|` 前缀拼接到库文件名前，启动器识别到此前缀后，会替换为插件实际的 `nativeLibraryDir` 路径
-
-### `buildEnvs {}`
-
-#### `normal(key, value)` 
-
-固定环境变量，不可配置
-
-```kotlin
-normal("LIB_MESA_NAME", nativePath("libMesa.so"))
-```
-
-#### `selectable(key, items, check?, title?)`
-
-可根据预设值自由选择值的环境变量，启动器会根据插件提供的选项，提供配置入口  
-**该环境变量的值不支持拼接 nativeLibraryDir 路径**
-
-```kotlin
-selectable(
-    key = "GL_VERSION",
-    title = RendererConfig.MetaString("title_gl_version"), // 可选：标题资源索引
-    check = true, // 可选：给是否启用该环境变量的按钮提供一个默认值（true：默认启用，false：默认禁用，null：不显示按钮，始终启用）
-    items = RendererConfig.EnvItems(
-        defaultValue = "4.6",       // 默认值，且会被视为列表的其中一项，不必重复添加到 values 中
-        values = buildList {        // 所有可选项
-            add("4.5")
-            add("3.3")
-        }
-    )
-)
-```
-
-`title` 用于在 [AndroidManifest.xml](./app/src/main/AndroidManifest.xml) 中关联插件本地化字符串资源，需要额外声明 meta-data：
-
-```xml
-<meta-data
-    android:name="title_gl_version"
-    android:resource="@string/title_gl_version" />
-```
-
-#### `customizable(key, defaultValue?, title?)`
-
-可由用户自行编辑值的环境变量，启动器将提供一个输入框，自定义该环境变量的值  
-该值为 null 或留空时，启动器不使用该环境变量  
-**该环境变量的值不支持拼接 nativeLibraryDir 路径**
-
-```kotlin
-customizable(
-    key = "GL_VERSION",
-    title = RendererConfig.MetaString("title_gl_version"), // 可选，见上
-    defaultValue = "4.6"
-)
-```
-
-### `toggleable(key, value, toggle, title?)`
-
-可开关的环境变量，启动器将提供一个开关，决定是否使用该环境变量
-
-```kotlin
-toggleable(
-    key = "CUSTOM_ENV",
-    value = "VALUE",
-    toggle = false, // 默认为 true
-    title = RendererConfig.MetaString("title_custom_env") // 可选，见上
-)
-```
-
-## DSL 插件
-
-如果已有自己的项目，只需引用 DSL 插件即可使用相同的配置 DSL
-
-### settings.gradle.kts
-```kotlin
-pluginManagement {
-    repositories {
-        maven("https://jitpack.io")
-        // ...
-    }
-}
-```
-
-### build.gradle.kts
-```kotlin
-buildscript {
-    dependencies {
-        classpath("com.github.ZalithLauncher.RendererPlugin-v2:dsl:1.0.1")
-    }
-}
-
-plugins {
-    // ...
-}
-```
+Plugin wrapper code and configuration are released under the [MIT License](LICENSE). This project is not affiliated with Samsung, AMD, Mesa, or Mojang.

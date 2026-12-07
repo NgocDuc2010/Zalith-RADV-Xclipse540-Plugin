@@ -12,7 +12,12 @@
 /captures
 .externalNativeBuild
 .cxx
+app/.cxx
+.kotlin
 local.properties
 /.idea
 /app/release
 /dsl/build
+*.jks
+*.keystore
+keystore.properties

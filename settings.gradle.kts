@@ -21,6 +21,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "RendererPlugin V2"
+rootProject.name = "RADV Xclipse 540 Renderer Plugin"
 include(":app")
 includeBuild("dsl")

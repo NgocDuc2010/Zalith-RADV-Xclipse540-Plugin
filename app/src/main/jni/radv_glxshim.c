@@ -1,0 +1,210 @@
+#define _GNU_SOURCE
+#include "radv_nsbypass.h"
+
+#include <android/log.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <limits.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#define BRIDGE_TAG "RADV-Xclipse540"
+#define RADV_DRIVER_SO "libvulkan_radeon.so"
+#define RADV_API_VERSION "1.4.368"
+
+typedef void *(*glx_get_proc_t)(const char *proc_name);
+
+static pthread_once_t g_boot_once = PTHREAD_ONCE_INIT;
+static pthread_once_t g_glx_once = PTHREAD_ONCE_INIT;
+static glx_get_proc_t g_real_glx_get_proc = NULL;
+static char g_self_dir[PATH_MAX] = {0};
+
+static bool resolve_self_dir(char *out, size_t out_len) {
+    Dl_info info;
+    if (dladdr((void *)&resolve_self_dir, &info) == 0 || info.dli_fname == NULL) {
+        return false;
+    }
+    const char *slash = strrchr(info.dli_fname, '/');
+    if (slash == NULL || slash == info.dli_fname) return false;
+    size_t dir_len = (size_t)(slash - info.dli_fname);
+    if (dir_len + 1u > out_len) return false;
+    memcpy(out, info.dli_fname, dir_len);
+    out[dir_len] = '\0';
+    return true;
+}
+
+static void preload_local(const char *dir, const char *soname, bool skip_if_loaded) {
+    if (skip_if_loaded && dlopen(soname, RTLD_NOLOAD | RTLD_LOCAL) != NULL) {
+        return;
+    }
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof(path), "%s/%s", dir, soname);
+    if (n < 0 || (size_t)n >= sizeof(path)) return;
+    void *h = dlopen(path, RTLD_LOCAL | RTLD_NOW);
+    if (h == NULL) {
+        __android_log_print(ANDROID_LOG_WARN, BRIDGE_TAG, "Preload %s skipped: %s", soname, dlerror());
+    }
+}
+
+static bool ensure_dir(const char *path) {
+    if (path == NULL || path[0] == '\0') return false;
+    if (mkdir(path, 0755) == 0 || errno == EEXIST) return true;
+    return false;
+}
+
+static const char *resolve_base_cache_dir(void) {
+    const char *dir = getenv("TMPDIR");
+    if (dir != NULL && dir[0] != '\0') return dir;
+    dir = getenv("MESA_SHADER_CACHE_DIR");
+    if (dir != NULL && dir[0] != '\0') return dir;
+    dir = getenv("MESA_GLSL_CACHE_DIR");
+    if (dir != NULL && dir[0] != '\0') return dir;
+    return "/data/local/tmp";
+}
+
+static void write_runtime_icd_json(const char *dir, const char *cache_dir) {
+    if (dir == NULL || !ensure_dir(cache_dir)) return;
+    char icd_path[PATH_MAX];
+    int n = snprintf(icd_path, sizeof(icd_path), "%s/radv_icd.aarch64.json", cache_dir);
+    if (n < 0 || (size_t)n >= sizeof(icd_path)) return;
+
+    FILE *fp = fopen(icd_path, "wb");
+    if (fp == NULL) {
+        __android_log_print(ANDROID_LOG_WARN, BRIDGE_TAG, "Cannot write ICD manifest to %s", icd_path);
+        return;
+    }
+    fprintf(
+        fp,
+        "{\n"
+        "    \"file_format_version\": \"1.0.0\",\n"
+        "    \"ICD\": {\n"
+        "        \"library_path\": \"%s/%s\",\n"
+        "        \"api_version\": \"%s\"\n"
+        "    }\n"
+        "}\n",
+        dir,
+        RADV_DRIVER_SO,
+        RADV_API_VERSION
+    );
+    fclose(fp);
+
+    setenv("VK_ICD_FILENAMES", icd_path, 1);
+    setenv("VK_DRIVER_FILES", icd_path, 1);
+}
+
+static void init_real_glxshim(void) {
+    if (g_self_dir[0] == '\0') resolve_self_dir(g_self_dir, sizeof(g_self_dir));
+
+    void *handle = NULL;
+    if (g_self_dir[0] != '\0') {
+        char path[PATH_MAX];
+        int n = snprintf(path, sizeof(path), "%s/libglxshim.so", g_self_dir);
+        if (n > 0 && (size_t)n < sizeof(path)) {
+            handle = dlopen(path, RTLD_LOCAL | RTLD_NOW);
+        }
+    }
+    if (handle == NULL) {
+        handle = dlopen("libglxshim.so", RTLD_LOCAL | RTLD_NOW);
+    }
+    if (handle != NULL) {
+        g_real_glx_get_proc = (glx_get_proc_t)dlsym(handle, "glXGetProcAddress");
+    }
+    if (g_real_glx_get_proc == NULL) {
+        __android_log_print(ANDROID_LOG_ERROR, BRIDGE_TAG, "Failed to resolve glXGetProcAddress: %s", dlerror());
+    }
+}
+
+static void radv_xclipse_bootstrap_once(void) {
+    if (!resolve_self_dir(g_self_dir, sizeof(g_self_dir))) {
+        __android_log_print(ANDROID_LOG_ERROR, BRIDGE_TAG, "Failed to locate plugin nativeLibraryDir");
+        return;
+    }
+
+    const char *base_cache = resolve_base_cache_dir();
+    ensure_dir(base_cache);
+
+    char shader_cache[PATH_MAX];
+    const char *shader_cache_dir = base_cache;
+    int cn = snprintf(shader_cache, sizeof(shader_cache), "%s/radv_xclipse540_cache", base_cache);
+    if (cn > 0 && (size_t)cn < sizeof(shader_cache) && ensure_dir(shader_cache)) {
+        shader_cache_dir = shader_cache;
+    }
+
+    setenv("LIBGL_DRIVERS_PATH", g_self_dir, 0);
+    setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 0);
+    setenv("GALLIUM_DRIVER", "zink", 0);
+    setenv("MESA_ANDROID_NO_KMS_SWRAST", "1", 0);
+    setenv("MESA_SHADER_CACHE_DIR", shader_cache_dir, 0);
+    setenv("MESA_SHADER_CACHE_MAX_SIZE", "512M", 0);
+    setenv("RADV_PERFTEST", "gpl", 0);
+
+    char egl_path[PATH_MAX];
+    int en = snprintf(egl_path, sizeof(egl_path), "%s/libEGL_mesa.so", g_self_dir);
+    if (en > 0 && (size_t)en < sizeof(egl_path)) {
+        setenv("POJAVEXEC_EGL", egl_path, 0);
+        setenv("LIBEGL_NAME", egl_path, 0);
+    }
+
+    // Preload Mesa/Kopper dependencies with RTLD_LOCAL to avoid global ABI pollution.
+    preload_local(g_self_dir, "libc++_shared.so", true);
+    preload_local(g_self_dir, "libglapi.so", false);
+    preload_local(g_self_dir, "libcutils.so", false);
+
+    write_runtime_icd_json(g_self_dir, base_cache);
+
+    const char *force_system = getenv("RADV_XCLIPSE_FORCE_SYSTEM");
+    if (force_system != NULL && strcmp(force_system, "1") == 0) {
+        __android_log_print(ANDROID_LOG_INFO, BRIDGE_TAG, "System Vulkan driver forced via RADV_XCLIPSE_FORCE_SYSTEM=1");
+        return;
+    }
+
+    const char *existing_vk = getenv("VULKAN_PTR");
+    if (existing_vk != NULL && existing_vk[0] != '\0') {
+        __android_log_print(ANDROID_LOG_INFO, BRIDGE_TAG, "Preserving existing VULKAN_PTR=0x%s", existing_vk);
+        return;
+    }
+
+    void *vk_handle = radv_ns_open_vulkan(g_self_dir, RADV_DRIVER_SO, base_cache);
+    if (vk_handle != NULL) {
+        char ptr_buf[32];
+        snprintf(ptr_buf, sizeof(ptr_buf), "%zx", (uintptr_t)vk_handle);
+        setenv("VULKAN_PTR", ptr_buf, 1);
+        __android_log_print(
+            ANDROID_LOG_INFO,
+            BRIDGE_TAG,
+            "Activated RADV Xclipse 540 (%s/%s), cache=%s, VULKAN_PTR=0x%s",
+            g_self_dir,
+            RADV_DRIVER_SO,
+            shader_cache_dir,
+            ptr_buf
+        );
+    } else {
+        __android_log_print(
+            ANDROID_LOG_WARN,
+            BRIDGE_TAG,
+            "Custom RADV loader unavailable; falling back to system Vulkan"
+        );
+    }
+}
+
+__attribute__((constructor))
+static void radv_xclipse_bootstrap(void) {
+    pthread_once(&g_boot_once, radv_xclipse_bootstrap_once);
+}
+
+__attribute__((visibility("default"), used))
+void *glXGetProcAddress(const char *proc_name) {
+    pthread_once(&g_glx_once, init_real_glxshim);
+    if (g_real_glx_get_proc == NULL) return NULL;
+    return g_real_glx_get_proc(proc_name);
+}
+
+__attribute__((visibility("default"), used))
+void *glXGetProcAddressARB(const char *proc_name) {
+    return glXGetProcAddress(proc_name);
+}

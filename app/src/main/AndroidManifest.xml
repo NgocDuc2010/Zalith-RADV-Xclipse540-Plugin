@@ -3,9 +3,11 @@
 
     <application
         android:allowBackup="true"
+        android:extractNativeLibs="true"
         android:icon="@drawable/img_app"
         android:label="@string/app_name"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:theme="@style/Theme.RadvPlugin">
 
         <activity
             android:name=".MainActivity"
@@ -21,13 +23,25 @@
             android:resource="@string/config" />
 
         <meta-data
-            android:name="title_backend_type"
-            android:resource="@string/title_backend_type" />
+            android:name="title_disable_dcc"
+            android:resource="@string/title_disable_dcc" />
+        <meta-data
+            android:name="title_radv_log"
+            android:resource="@string/title_radv_log" />
 
-        <!--    兼容旧版渲染器插件架构    -->
+        <!-- Legacy FCL / Zalith v1 renderer & custom Vulkan driver plugin compatibility -->
         <meta-data
             android:name="fclPlugin"
             android:value="true" />
+        <meta-data
+            android:name="driver"
+            android:value="${driver}" />
+        <meta-data
+            android:name="driver_lib"
+            android:value="${driverLib}" />
+        <meta-data
+            android:name="driver_gpu"
+            android:value="${driverGpu}" />
 
         <meta-data
             android:name="des"
