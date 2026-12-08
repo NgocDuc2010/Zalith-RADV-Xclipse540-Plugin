@@ -96,7 +96,7 @@ android {
             )
         }
         configureEach {
-            val pluginDisplayName = "RADV Xclipse 540 (Galaxy A56)"
+            val pluginDisplayName = "RADV Xclipse 540"
             resValue("string", "app_name", pluginDisplayName)
 
             // Zalith Launcher 2 Renderer Plugin V2 config

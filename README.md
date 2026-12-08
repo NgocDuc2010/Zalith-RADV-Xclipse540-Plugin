@@ -70,7 +70,7 @@ All libraries are packaged with `useLegacyPackaging = true` (which injects `andr
 1. Download the signed release APK (`RADV-Xclipse540-v1.9.0-release.apk`) from **Releases** and install it on your Galaxy A56.
 2. *(Optional)* Open the installed plugin app once to confirm `Native libs extracted: 3` in `nativeLibraryDir`.
 3. Open **Zalith Launcher 2** -> **Settings** -> **Renderer**.
-4. Select **`RADV Xclipse 540 (Galaxy A56)`**.
+4. Select **`RADV Xclipse 540`**.
 5. **Important:** Disable **SFPEW** when running OpenGL/Zink (SFPEW is meant for GLES wrappers like MobileGlues and is unnecessary with Mesa OpenGL 4.6).
 6. Launch Minecraft. Both OpenGL/Zink (e.g., 1.17–1.21.11, 26.3 OpenGL) and Minecraft 26.3+ Native Vulkan will automatically route through RADV Xclipse 540.
 
