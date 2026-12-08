@@ -3,11 +3,11 @@
 > [!NOTE]
 > This project was created with AI (Gemini) and may contain mistakes or inaccuracies. It was built solely to help me play Minecraft more smoothly on Zalith Launcher 2 (ZL2).
 
-A dedicated, high-performance **Mesa RADV + Kopper Zink** renderer and Vulkan driver plugin for **Zalith Launcher 2**, engineered specifically for **Samsung Galaxy A56** (Exynos 1580 / Xclipse 540 GPU, RDNA 3 architecture, Android 15+, `arm64-v8a`).
+A dedicated, high-performance **Mesa RADV + Kopper Zink** renderer plugin for **Zalith Launcher 2**, engineered specifically for **Samsung Galaxy A56** (Exynos 1580 / Xclipse 540 GPU, RDNA 3 architecture, Android 15+, `arm64-v8a`).
 
 ## Overview
 
-Samsung's stock Android Vulkan driver on Exynos/Xclipse devices has shader compiler quirks and limited compatibility with desktop OpenGL translation layers like Zink. This plugin bundles **Mesa RADV (`radv-xclipse` v1.9.0 / Mesa 27.0.0-devel)** alongside **Kopper Zink** and a lightweight, pure-C Android 15+ native linker bridge (`libradv_glxshim.so` + `libradv_linkerhook.so`) that injects `libvulkan_radeon.so` cleanly into Zalith Launcher 2 without root access.
+Samsung's stock Android Vulkan driver on Exynos/Xclipse devices has shader compiler quirks and limited compatibility with desktop OpenGL translation layers like Zink. This plugin bundles **Mesa RADV (`radv-xclipse` v1.9.0 / Mesa 27.0.0-devel)** alongside a lightweight, pure-C Android 15+ native linker bridge (`libradv_glxshim.so` + `libradv_linkerhook.so`) that injects `libvulkan_radeon.so` cleanly into Zalith Launcher 2 without root access, while dynamically reusing Zalith Launcher 2's built-in Kopper Zink stack (`$POJAV_NATIVEDIR`) so every packaged library in this plugin is strictly **16 KB page-size aligned**.
 
 ### Verified Real-Device Results
 
@@ -22,7 +22,7 @@ Tested on physical **Samsung Galaxy A56 (`SM-A566B`, SoC `s5e8855`, `arm64-v8a`,
 
 ### How RADV Injection Works Without Root
 1. Zalith Launcher 2 loads the plugin via `fclPlugin_V2` metadata and calls `dlopen()` on `libradv_glxshim.so` (`rendererGLPath`) before launching the JVM.
-2. `libradv_glxshim.so`'s constructor resolves its own `nativeLibraryDir`, creates an isolated shader cache directory (`<TMPDIR>/radv_xclipse540_cache`), writes a live `radv_icd.aarch64.json` pointing to `libvulkan_radeon.so`, and preloads self-contained Mesa dependencies (`libc++_shared.so`, `libglapi.so`, `libcutils.so`) with `RTLD_LOCAL`.
+2. `libradv_glxshim.so`'s constructor resolves its own `nativeLibraryDir`, locates Zalith Launcher 2's bundled Kopper Zink directory (`$POJAV_NATIVEDIR`, pointing `LIBGL_DRIVERS_PATH` and `POJAVEXEC_EGL` / `SDL_EGL_LIBRARY` to it), creates an isolated shader cache directory (`<TMPDIR>/radv_xclipse540_cache`), and writes a live `<TMPDIR>/radv_icd.aarch64.json` pointing to `libvulkan_radeon.so`.
 3. `radv_nsbypass.c` resolves internal Android linker namespace APIs on AArch64 (handling both `BL`/`B` trampolines and page boundaries) and creates an isolated `radv_xclipse_ns` namespace with access to `/system/lib64` (`libhardware.so`, `libsync.so`).
 4. `libradv_linkerhook.so` (`-Wl,-z,global`) is loaded into `radv_xclipse_ns` alongside `libvulkan_radeon.so`. A unique SONAME-patched copy of `/system/lib64/libvulkan.so` is loaded via `memfd_create` (with automatic `TMPDIR` fallback), redirecting Samsung's `vulkan.samsung.so` HAL lookup directly to `libvulkan_radeon.so`.
 5. The hooked `libvulkan.so` handle is exported to `VULKAN_PTR`, which is consumed automatically by both **Kopper Zink (`libzink_dri.so`)** and **LWJGL / SDL3 native Vulkan**.
@@ -30,19 +30,15 @@ Tested on physical **Samsung Galaxy A56 (`SM-A566B`, SoC `s5e8855`, `arm64-v8a`,
 
 ### Packaged Native Libraries (`lib/arm64-v8a/`)
 
-All libraries are packaged with `useLegacyPackaging = true` and `android:extractNativeLibs="true"` for direct extraction into `nativeLibraryDir`, audited with `llvm-readelf -d` (zero unresolved `NEEDED` entries):
+All libraries are packaged with `useLegacyPackaging = true` (which injects `android:extractNativeLibs="true"`) for direct extraction into `nativeLibraryDir`, audited with `llvm-readelf -l/-d` (**100% 16 KB `0x4000` aligned**, zero unresolved `NEEDED` entries, `pageSizeCompat=0` on Android 17):
 
 | Library | Size | Alignment | Role |
 |---|---:|---|---|
 | `libvulkan_radeon.so` | 18.02 MB | 16 KB (`0x4000`) | Mesa RADV 27.0.0-devel Vulkan 1.4.368 ICD/HAL (`ARIEL` / Xclipse 540) |
-| `libzink_dri.so` | 12.51 MB | 4 KB | Mesa Gallium Zink DRI driver (OpenGL 4.6 over Vulkan, Kopper WSI) |
-| `libc++_shared.so` | 1.37 MB | 16 KB | Stripped NDK r29 C++ runtime satisfying `libcutils.so` |
-| `libglapi.so` | 404 KB | 4 KB | Mesa GLAPI dispatch table |
-| `libEGL_mesa.so` | 303 KB | 4 KB | Mesa EGL implementation (`rendererEGLPath`) |
-| `libglxshim.so` | 262 KB | 4 KB | Desktop OpenGL `glXGetProcAddress` shim |
-| `libcutils.so` | 21 KB | 4 KB | Android cutils dependency for Mesa/Zink |
-| `libradv_glxshim.so` | 17 KB | 16 KB (`0x4000`) | Native bootstrap (`VULKAN_PTR`, cache/ICD init) & GLX proxy |
+| `libradv_glxshim.so` | 18 KB | 16 KB (`0x4000`) | Native bootstrap (`VULKAN_PTR`, cache/ICD init, host Kopper Zink discovery) & GLX proxy |
 | `libradv_linkerhook.so` | 5.7 KB | 16 KB (`0x4000`) | Global namespace hook redirecting `vulkan.*.so` -> `libvulkan_radeon.so` |
+
+*(OpenGL-over-Vulkan libraries `libEGL_mesa.so`, `libzink_dri.so`, `libglxshim.so`, `libglapi.so`, and `libcutils.so` are reused directly from Zalith Launcher 2's `$POJAV_NATIVEDIR` rather than duplicated inside the plugin APK.)*
 
 ## Environment Configuration
 
@@ -61,7 +57,8 @@ All libraries are packaged with `useLegacyPackaging = true` and `android:extract
 | `force_glsl_extensions_warn` | `true` | Downgrades missing `#extension` directives in mod shaders from error to warning |
 | `allow_higher_compat_version` | `true` | Improves compatibility with legacy OpenGL contexts |
 | `allow_glsl_extension_directive_midshader` | `true` | Allows mid-shader `#extension` blocks used by Iris / OptiFine shader packs |
-| `VK_ICD_FILENAMES` / `VK_DRIVER_FILES` | `<TMPDIR>/radv_icd.aarch64.json` | Points Khronos-compatible Vulkan loaders to `libvulkan_radeon.so` |
+| `MESA_SHADER_CACHE_DIR` / `MESA_GLSL_CACHE_DIR` | `<TMPDIR>/radv_xclipse540_cache` | Exported at runtime by `libradv_glxshim.so` to isolate RADV + Zink caches from Samsung's stock driver |
+| `VK_ICD_FILENAMES` / `VK_DRIVER_FILES` | `<TMPDIR>/radv_icd.aarch64.json` | Exported at runtime by `libradv_glxshim.so` to point Khronos Vulkan loaders to `libvulkan_radeon.so` |
 
 ### Configurable Toggles in Zalith Launcher 2 UI
 
@@ -71,7 +68,7 @@ All libraries are packaged with `useLegacyPackaging = true` and `android:extract
 ## Installation & Setup
 
 1. Download the signed release APK (`RADV-Xclipse540-v1.9.0-release.apk`) from **Releases** and install it on your Galaxy A56.
-2. *(Optional)* Open the installed plugin app once to confirm `Native libs extracted: 9` in `nativeLibraryDir`.
+2. *(Optional)* Open the installed plugin app once to confirm `Native libs extracted: 3` in `nativeLibraryDir`.
 3. Open **Zalith Launcher 2** -> **Settings** -> **Renderer**.
 4. Select **`RADV Xclipse 540 (Galaxy A56)`**.
 5. **Important:** Disable **SFPEW** when running OpenGL/Zink (SFPEW is meant for GLES wrappers like MobileGlues and is unnecessary with Mesa OpenGL 4.6).
@@ -132,7 +129,7 @@ If no release keystore is configured, `assembleRelease` safely falls back to the
 
 - **Plugin template & Gradle DSL:** [ZalithLauncher/RendererPlugin-v2](https://github.com/ZalithLauncher/RendererPlugin-v2)
 - **Mesa RADV Xclipse driver (`libvulkan_radeon.so`):** [JimVulkan/radv-xclipse](https://github.com/JimVulkan/radv-xclipse) (MIT / Mesa; full third-party notices bundled in `app/src/main/assets/RADV_NOTICE.txt`)
-- **Kopper Zink native libraries:** [ZalithLauncher/ZalithLauncher2](https://github.com/ZalithLauncher/ZalithLauncher2)
+- **Kopper Zink runtime (reused from host launcher):** [ZalithLauncher/ZalithLauncher2](https://github.com/ZalithLauncher/ZalithLauncher2)
 - **Android linker namespace bypass & HAL hook design:** Inspired by [bylaws/libadrenotools](https://github.com/bylaws/libadrenotools) & [bylaws/liblinkernsbypass](https://github.com/bylaws/liblinkernsbypass)
 
 Plugin wrapper code and configuration are released under the [MIT License](LICENSE). This project is not affiliated with Samsung, AMD, Mesa, or Mojang.

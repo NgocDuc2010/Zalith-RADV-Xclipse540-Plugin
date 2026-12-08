@@ -105,16 +105,10 @@ android {
                     displayName = pluginDisplayName,
                     rendererId = "opengles3_desktopgl",
                     rendererGLPath = nativePath("libradv_glxshim.so"),
-                    rendererEGLPath = nativePath("libEGL_mesa.so"),
-                    dlopenLibPaths = listOf(
-                        nativePath("libc++_shared.so"),
-                        nativePath("libglapi.so"),
-                        nativePath("libcutils.so"),
-                        nativePath("libglxshim.so"),
-                    ),
+                    rendererEGLPath = "libEGL_mesa.so",
+                    dlopenLibPaths = emptyList(),
                     env = buildEnvs {
                         normal("LIBGL_ES", "3")
-                        normal("LIBGL_DRIVERS_PATH", nativePath(""))
                         normal("MESA_LOADER_DRIVER_OVERRIDE", "zink")
                         normal("GALLIUM_DRIVER", "zink")
                         normal("MESA_ANDROID_NO_KMS_SWRAST", "1")
@@ -126,8 +120,6 @@ android {
                         normal("force_glsl_extensions_warn", "true")
                         normal("allow_higher_compat_version", "true")
                         normal("allow_glsl_extension_directive_midshader", "true")
-                        normal("VK_ICD_FILENAMES", nativePath("radv_icd.aarch64.json"))
-                        normal("VK_DRIVER_FILES", nativePath("radv_icd.aarch64.json"))
 
                         toggleable(
                             key = "RADV_XCLIPSE_DCC",
@@ -147,23 +139,17 @@ android {
                 )
             })
 
-            // Driver Plugin metadata (Zalith / FCL custom Vulkan driver slot)
-            manifestPlaceholders["driver"] = "RADV Xclipse 540 (Mesa 27.0.0-devel)"
-            manifestPlaceholders["driverLib"] = "libvulkan_radeon.so"
-            manifestPlaceholders["driverGpu"] = "any"
-
             // Legacy FCL / Zalith v1 renderer plugin compatibility
             manifestPlaceholders.putAll(legacyManifest {
                 displayName = pluginDisplayName
                 rendererName = pluginDisplayName
                 rendererLib = "libradv_glxshim.so"
-                eglLib = "/libEGL_mesa.so"
+                eglLib = "libEGL_mesa.so"
                 minMCVer = ""
                 maxMCVer = ""
 
                 val commonEnv = linkedMapOf(
                     "POJAV_RENDERER" to "opengles3_desktopgl",
-                    "DLOPEN" to "libc++_shared.so,libglapi.so,libcutils.so,libglxshim.so",
                     "LIBGL_ES" to "3",
                     "MESA_LOADER_DRIVER_OVERRIDE" to "zink",
                     "GALLIUM_DRIVER" to "zink",
@@ -193,8 +179,4 @@ kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
     }
-}
-
-dependencies {
-    implementation(libs.androidx.annotation)
 }

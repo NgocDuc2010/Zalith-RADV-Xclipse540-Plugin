@@ -72,11 +72,7 @@ static loader_dlopen_t resolve_loader_dlopen(void) {
         if (op == 0x25u || op == 0x05u) {
             int32_t imm26 = ((int32_t)(raw << 6)) >> 6;
             uintptr_t target = (uintptr_t)&ins[i] + (intptr_t)imm26 * 4;
-            void *target_ptr = (void *)target;
-            if (mprotect(align_page(target_ptr, ps), ps, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
-                mprotect(align_page(target_ptr, ps), ps, PROT_READ | PROT_EXEC);
-            }
-            return (loader_dlopen_t)target_ptr;
+            return (loader_dlopen_t)target;
         }
     }
 #endif

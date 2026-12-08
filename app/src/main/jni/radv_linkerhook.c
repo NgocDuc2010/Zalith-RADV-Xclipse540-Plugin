@@ -14,8 +14,9 @@ static _Atomic(void *) g_get_exported_ns = NULL;
 
 static bool is_vulkan_hal_target(const char *filename) {
     if (filename == NULL) return false;
-    if (strstr(filename, "libvulkan.so") != NULL) return false;
-    return strstr(filename, "vulkan.") != NULL;
+    const char *slash = strrchr(filename, '/');
+    const char *base = (slash != NULL) ? (slash + 1) : filename;
+    return strncmp(base, "vulkan.", 7) == 0;
 }
 
 __attribute__((visibility("default"), used))

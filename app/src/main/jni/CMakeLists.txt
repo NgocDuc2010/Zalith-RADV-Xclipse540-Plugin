@@ -8,7 +8,7 @@ target_compile_options(radv_linkerhook PRIVATE
     -O2 -Wall -Wextra -fvisibility=hidden
 )
 target_link_options(radv_linkerhook PRIVATE
-    -Wl,-z,global -Wl,-z,max-page-size=16384
+    -Wl,-z,global -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
 )
 target_link_libraries(radv_linkerhook PRIVATE
     log
@@ -23,7 +23,7 @@ target_compile_options(radv_glxshim PRIVATE
     -O2 -Wall -Wextra -fvisibility=hidden
 )
 target_link_options(radv_glxshim PRIVATE
-    -Wl,-z,max-page-size=16384
+    -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
 )
 target_link_libraries(radv_glxshim PRIVATE
     dl

@@ -8,9 +8,3 @@
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
 }
-
-# Preserve Android @Keep annotated symbols explicitly
--keep @androidx.annotation.Keep class * { *; }
--keepclassmembers class * {
-    @androidx.annotation.Keep *;
-}

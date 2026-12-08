@@ -33,11 +33,16 @@ class MainActivity : Activity() {
             ?.map { it.name }
             ?.sorted()
             ?: emptyList()
-        val hasRadv = libs.contains("libvulkan_radeon.so")
-        val libStatus = if (hasRadv) {
-            "Native libs extracted: ${libs.size} (${nativeDir.absolutePath})"
+        val requiredLibs = listOf(
+            "libvulkan_radeon.so",
+            "libradv_glxshim.so",
+            "libradv_linkerhook.so"
+        )
+        val missingLibs = requiredLibs.filterNot { it in libs }
+        val libStatus = if (missingLibs.isEmpty()) {
+            "Native libs extracted: ${libs.size} (${libs.joinToString(", ")})\nPath: ${nativeDir.absolutePath}"
         } else {
-            "WARNING: libvulkan_radeon.so missing in ${nativeDir.absolutePath}"
+            "WARNING: Missing ${missingLibs.joinToString(", ")} in ${nativeDir.absolutePath}"
         }
 
         val content = LinearLayout(this).apply {

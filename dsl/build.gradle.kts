@@ -1,6 +1,5 @@
 plugins {
     `java-gradle-plugin`
-    `maven-publish`
     alias(libs.plugins.jetbrains.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
 }
@@ -8,13 +7,8 @@ plugins {
 group = "com.launchers_plugin.renderer"
 version = "1.0.1"
 
-java {
-    withSourcesJar()
-    withJavadocJar()
-}
-
 dependencies {
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation(libs.kotlinx.serialization.json)
 }
 
 gradlePlugin {
