@@ -23,5 +23,7 @@ SOFTWARE.
 ---
 Third-party binary notices:
 - Mesa RADV Xclipse (`libvulkan_radeon.so`): see `app/src/main/assets/RADV_NOTICE.txt`
-- Mesa Kopper Zink (`libEGL_mesa.so`, `libzink_dri.so`, `libglxshim.so`, `libglapi.so`, `libcutils.so`): Mesa MIT / upstream licenses
+- Mesa Kopper Zink (`libEGL_mesa.so`, `libzink_dri.so`, `libglxshim.so`, `libglapi.so`): Mesa MIT / upstream licenses
+- Android `libcutils.so`: AOSP Apache-2.0 license
+- Android NDK `libc++_shared.so`: LLVM / Apache-2.0 with LLVM Exception
 - RendererPlugin-v2 DSL (`dsl/`): upstream ZalithLauncher/RendererPlugin-v2 license

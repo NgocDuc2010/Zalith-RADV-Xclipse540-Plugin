@@ -1,6 +1,9 @@
 # RADV Xclipse 540 Renderer Plugin for Zalith Launcher 2
 
-A dedicated, high-performance **Mesa RADV + Kopper Zink** renderer and Vulkan driver plugin for **Zalith Launcher 2**, engineered specifically for **Samsung Galaxy A56** (Exynos 1580 / AMD Xclipse 540 RDNA 3 GPU, Android 15+, `arm64-v8a`).
+> [!NOTE]
+> This project was created with AI (Gemini) and may contain mistakes or inaccuracies. It was built solely to help me play Minecraft more smoothly on Zalith Launcher 2 (ZL2).
+
+A dedicated, high-performance **Mesa RADV + Kopper Zink** renderer and Vulkan driver plugin for **Zalith Launcher 2**, engineered specifically for **Samsung Galaxy A56** (Exynos 1580 / Xclipse 540 GPU, RDNA 3 architecture, Android 15+, `arm64-v8a`).
 
 ## Overview
 
@@ -41,7 +44,7 @@ All libraries are packaged with `useLegacyPackaging = true` and `android:extract
 | `libradv_glxshim.so` | 17 KB | 16 KB (`0x4000`) | Native bootstrap (`VULKAN_PTR`, cache/ICD init) & GLX proxy |
 | `libradv_linkerhook.so` | 5.7 KB | 16 KB (`0x4000`) | Global namespace hook redirecting `vulkan.*.so` -> `libvulkan_radeon.so` |
 
-## RDNA 3 Environment Configuration
+## Environment Configuration
 
 ### Fixed Performance & Compatibility Variables
 
@@ -58,7 +61,7 @@ All libraries are packaged with `useLegacyPackaging = true` and `android:extract
 | `force_glsl_extensions_warn` | `true` | Downgrades missing `#extension` directives in mod shaders from error to warning |
 | `allow_higher_compat_version` | `true` | Improves compatibility with legacy OpenGL contexts |
 | `allow_glsl_extension_directive_midshader` | `true` | Allows mid-shader `#extension` blocks used by Iris / OptiFine shader packs |
-| `VK_ICD_FILENAMES` / `VK_DRIVER_FILES` | `<cache>/radv_icd.aarch64.json` | Points Khronos-compatible Vulkan loaders to `libvulkan_radeon.so` |
+| `VK_ICD_FILENAMES` / `VK_DRIVER_FILES` | `<TMPDIR>/radv_icd.aarch64.json` | Points Khronos-compatible Vulkan loaders to `libvulkan_radeon.so` |
 
 ### Configurable Toggles in Zalith Launcher 2 UI
 
@@ -112,6 +115,7 @@ export RADV_KEY_PASSWORD="..."
 ```
 or create a gitignored `keystore.properties` file in the repository root:
 ```properties
+# storeFile is resolved relative to app/
 storeFile=keystore/release.jks
 storePassword=...
 keyAlias=...
@@ -122,7 +126,7 @@ If no release keystore is configured, `assembleRelease` safely falls back to the
 ## Compatibility
 
 - **Primary target:** Samsung Galaxy A56 (`SM-A566B`, Exynos 1580, Xclipse 540 `ARIEL`, Android 15+, `arm64-v8a`)
-- **Other Xclipse GPUs supported upstream by `radv-xclipse` v1.9.0:** Xclipse 920 (S22), 530 (A55), 940 (S24), 540 (A56 / Tab S10 FE), 550 (A57), 950 (Z Flip7), 960 (S26). *(Note: Ray tracing is unsupported/broken on 950/960; hardware RT is absent on 540.)*
+- **All Xclipse GPUs supported upstream by `radv-xclipse` v1.9.0:** Xclipse 920 (S22), 530 (A55), 940 (S24), 540 (A56 / Tab S10 FE), 550 (A57), 950 (Z Flip7 / S26 FE), 960 (S26). *(Note: Ray tracing is broken on 950/960; hardware RT is absent on 530/540/550.)*
 
 ## Credits & Licenses
 
