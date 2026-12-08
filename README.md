@@ -11,12 +11,12 @@ Samsung's stock Android Vulkan driver on Exynos/Xclipse devices has shader compi
 
 ### Verified Real-Device Results
 
-Tested on physical **Samsung Galaxy A56 (`SM-A566B`, SoC `s5e8855`, `arm64-v8a`, Android 17 / API 37)** running **Zalith Launcher 2 (v2.9.2)** with **Minecraft 26.3 Fabric (Sodium + Iris + ImmediatelyFast)**:
+Tested on physical **Samsung Galaxy A56 (`SM-A566B`, SoC `s5e8855`, `arm64-v8a`, Android 17 / API 37)** running **Zalith Launcher 2 (v2.9.2)**:
 
-| Mode | Detected Device / Driver | Result |
+| Mode & Workload | Detected Device / Driver | Verified Result |
 |---|---|---|
-| **OpenGL (Kopper Zink -> RADV)** | `zink (AMD Radeon Graphics (RADV ARIEL))` / `OpenGL 4.6 (Core Profile) Mesa 23.0.4` | DSA enabled, zero shader compile errors, stable overworld pipeline |
-| **Native Vulkan (MC 26.3+)** | `AMD Radeon Graphics (RADV ARIEL)` / `Vulkan 1.4.368 radv Mesa 27.0.0-devel (git-cc87fdf712)` | `VK_EXT_graphics_pipeline_library`, Iris geometry & tessellation shaders active, world loaded in `12.9s` |
+| **OpenGL (Kopper Zink -> RADV)**<br>Minecraft 1.21.11 Fabric (`Sodium`) | `zink (AMD Radeon Graphics (RADV ARIEL))`<br>`OpenGL 4.6 (Compatibility Profile) Mesa 23.0.4 (git-9ea0decb31)` | DSA enabled, `0` GL/shader errors; 5-min benchmark vs MobileGlues 2.0.1 (`SFPEW`): `0.68%` vs `6.55%` legacy jank, `10 ms` vs `4950 ms` GPU P99 frametime, lower CPU load (`346%` vs `407%`) |
+| **Native Vulkan**<br>Minecraft 26.3 Fabric (`Sodium + Iris + ImmediatelyFast`) | `AMD Radeon Graphics (RADV ARIEL)`<br>`Vulkan 1.4.368 radv Mesa 27.0.0-devel (git-cc87fdf712)` | `VK_EXT_graphics_pipeline_library`, Iris geometry & tessellation shaders active; passed `10m56s` Overworld + Nether Fortress soak test with `0` crashes/errors/leaks (`38.2°C` peak) |
 
 ## Technical Architecture
 
@@ -35,8 +35,8 @@ All libraries are packaged with `useLegacyPackaging = true` (which injects `andr
 | Library | Size | Alignment | Role |
 |---|---:|---|---|
 | `libvulkan_radeon.so` | 18.02 MB | 16 KB (`0x4000`) | Mesa RADV 27.0.0-devel Vulkan 1.4.368 ICD/HAL (`ARIEL` / Xclipse 540) |
-| `libradv_glxshim.so` | 18 KB | 16 KB (`0x4000`) | Native bootstrap (`VULKAN_PTR`, cache/ICD init, host Kopper Zink discovery) & GLX proxy |
-| `libradv_linkerhook.so` | 5.7 KB | 16 KB (`0x4000`) | Global namespace hook redirecting `vulkan.*.so` -> `libvulkan_radeon.so` |
+| `libradv_glxshim.so` | 17.8 KB | 16 KB (`0x4000`) | Native bootstrap (`VULKAN_PTR`, cache/ICD init, host Kopper Zink discovery) & GLX proxy |
+| `libradv_linkerhook.so` | 5.8 KB | 16 KB (`0x4000`) | Global namespace hook redirecting `vulkan.*.so` -> `libvulkan_radeon.so` |
 
 *(OpenGL-over-Vulkan libraries `libEGL_mesa.so`, `libzink_dri.so`, `libglxshim.so`, `libglapi.so`, and `libcutils.so` are reused directly from Zalith Launcher 2's `$POJAV_NATIVEDIR` rather than duplicated inside the plugin APK.)*
 
@@ -46,13 +46,14 @@ All libraries are packaged with `useLegacyPackaging = true` (which injects `andr
 
 | Variable | Value | Purpose |
 |---|---|---|
+| `LIBGL_ES` | `3` | Configures the launcher's OpenGL ES bridge level (`opengles3_desktopgl`) |
 | `MESA_LOADER_DRIVER_OVERRIDE` | `zink` | Forces Mesa EGL to load `libzink_dri.so` |
 | `GALLIUM_DRIVER` | `zink` | Forces Gallium backend to Zink |
 | `MESA_ANDROID_NO_KMS_SWRAST` | `1` | Prevents software rasterizer fallback |
 | `RADV_PERFTEST` | `gpl` | Enables Graphics Pipeline Library to eliminate shader compile stutter |
 | `MESA_SHADER_CACHE_MAX_SIZE` | `512M` | Large persistent shader cache in `<TMPDIR>/radv_xclipse540_cache` |
 | `MESA_SHADER_CACHE_DISABLE` | `false` | Explicitly keeps Mesa shader disk cache enabled |
-| `MESA_GL_VERSION_OVERRIDE` | `4.6` | Exposes OpenGL 4.6 Core Profile for Sodium / Iris Shaders |
+| `MESA_GL_VERSION_OVERRIDE` | `4.6` | Exposes OpenGL 4.6 (Core & Compatibility Profiles) for Sodium / Iris Shaders |
 | `MESA_GLSL_VERSION_OVERRIDE` | `460` | Exposes GLSL 4.60 |
 | `force_glsl_extensions_warn` | `true` | Downgrades missing `#extension` directives in mod shaders from error to warning |
 | `allow_higher_compat_version` | `true` | Improves compatibility with legacy OpenGL contexts |
@@ -62,8 +63,8 @@ All libraries are packaged with `useLegacyPackaging = true` (which injects `andr
 
 ### Configurable Toggles in Zalith Launcher 2 UI
 
-- **Disable DCC (`RADV_XCLIPSE_DCC=0`)** — Off by default (DCC stays active for maximum RDNA 3 bandwidth). Enable if you encounter black, corrupted, or flickering textures.
-- **Enable RADV Logcat (`RADV_XCLIPSE_LOG=1`)** — Off by default. Enable to print `[BUILD] Mesa 27.0.0-devel` and `[ARM]` runtime diagnostics to `logcat`.
+- **Disable DCC compression (`RADV_XCLIPSE_DCC=0`)** — Off by default (DCC stays active for maximum RDNA 3 memory bandwidth). Enable if you encounter black, corrupted, or flickering textures.
+- **Enable RADV Xclipse diagnostic logcat (`RADV_XCLIPSE_LOG=1`)** — Off by default. Enable to print `[BUILD] Mesa 27.0.0-devel` and `[ARM]` runtime diagnostics to `logcat`.
 
 ## Installation & Setup
 
@@ -71,8 +72,8 @@ All libraries are packaged with `useLegacyPackaging = true` (which injects `andr
 2. *(Optional)* Open the installed plugin app once to confirm `Native libs extracted: 3` in `nativeLibraryDir`.
 3. Open **Zalith Launcher 2** -> **Settings** -> **Renderer**.
 4. Select **`RADV Xclipse 540`**.
-5. **Important:** Disable **SFPEW** when running OpenGL/Zink (SFPEW is meant for GLES wrappers like MobileGlues and is unnecessary with Mesa OpenGL 4.6).
-6. Launch Minecraft. Both OpenGL/Zink (e.g., 1.17–1.21.11, 26.3 OpenGL) and Minecraft 26.3+ Native Vulkan will automatically route through RADV Xclipse 540.
+5. **Important:** Keep **SFPEW** disabled (SFPEW is meant for GLES wrappers like MobileGlues and hurts performance on Mesa OpenGL 4.6) and keep **Use System Vulkan Driver** turned **OFF** so Zalith Launcher 2 uses the `VULKAN_PTR` handle exported by this plugin.
+6. Launch Minecraft. Both OpenGL/Zink (e.g., 1.17–1.21.11) and Minecraft 26.3+ Native Vulkan automatically route through RADV Xclipse 540.
 
 ## Troubleshooting
 
@@ -99,7 +100,7 @@ All libraries are packaged with `useLegacyPackaging = true` (which injects `andr
 # Debug build
 ./gradlew assembleDebug
 
-# Signed Release build (R8 Full Mode + APK Signature Scheme v2/v3)
+# Signed Release build (R8 Full Mode + APK Signature Scheme v3)
 ./gradlew assembleRelease
 ```
 
@@ -122,7 +123,8 @@ If no release keystore is configured, `assembleRelease` safely falls back to the
 
 ## Compatibility
 
-- **Primary target:** Samsung Galaxy A56 (`SM-A566B`, Exynos 1580, Xclipse 540 `ARIEL`, Android 15+, `arm64-v8a`)
+- **Primary target:** Samsung Galaxy A56 (`SM-A566B`, Exynos 1580, Xclipse 540 `ARIEL`, Android 15–17, `arm64-v8a`)
+- **Minimum requirements:** Android 14+ (`minSdk 34`, matching `libvulkan_radeon.so`'s NDK API 34 ABI), `arm64-v8a`, compatible with both `4 KB` and `16 KB` page-size kernels (`pageSizeCompat=0`)
 - **All Xclipse GPUs supported upstream by `radv-xclipse` v1.9.0:** Xclipse 920 (S22), 530 (A55), 940 (S24), 540 (A56 / Tab S10 FE), 550 (A57), 950 (Z Flip7 / S26 FE), 960 (S26). *(Note: Ray tracing is broken on 950/960; hardware RT is absent on 530/540/550.)*
 
 ## Credits & Licenses

@@ -5,6 +5,7 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include <elf.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdatomic.h>
@@ -24,8 +25,12 @@
 #define __NR_memfd_create 279
 #endif
 
+#ifndef MFD_CLOEXEC
+#define MFD_CLOEXEC 0x0001U
+#endif
+
 static bool patch_elf_soname(const char *src_path, int dst_fd, uint16_t patch_id) {
-    int src_fd = open(src_path, O_RDONLY);
+    int src_fd = open(src_path, O_RDONLY | O_CLOEXEC);
     if (src_fd < 0) return false;
 
     struct stat st;
@@ -48,6 +53,7 @@ static bool patch_elf_soname(const char *src_path, int dst_fd, uint16_t patch_id
     size_t total = 0;
     while (total < (size_t)st.st_size) {
         ssize_t n = read(src_fd, buf + total, (size_t)st.st_size - total);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
             munmap(buf, (size_t)st.st_size);
             close(src_fd);
@@ -123,7 +129,7 @@ void *radv_dlopen_unique_libvulkan(
     uint16_t id = atomic_fetch_add_explicit(&s_patch_id, 1u, memory_order_relaxed);
 
     if (android_get_device_api_level() >= 29) {
-        int mfd = (int)syscall(__NR_memfd_create, "libvulkan_radv.so", 0);
+        int mfd = (int)syscall(__NR_memfd_create, "libvulkan_radv.so", MFD_CLOEXEC);
         if (mfd >= 0) {
             void *h = NULL;
             if (patch_elf_soname(SYSTEM_VULKAN_SO, mfd, id)) {
@@ -141,7 +147,7 @@ void *radv_dlopen_unique_libvulkan(
     char tmp_path[PATH_MAX];
     int n = snprintf(tmp_path, sizeof(tmp_path), "%s/radv_vk_%d_%u.so", cache_dir, (int)getpid(), (unsigned)id);
     if (n < 0 || (size_t)n >= sizeof(tmp_path)) return NULL;
-    int fd = open(tmp_path, O_CREAT | O_RDWR | O_TRUNC, S_IRUSR | S_IWUSR);
+    int fd = open(tmp_path, O_CREAT | O_RDWR | O_TRUNC | O_CLOEXEC, S_IRUSR | S_IWUSR);
     if (fd < 0) return NULL;
 
     void *handle = NULL;

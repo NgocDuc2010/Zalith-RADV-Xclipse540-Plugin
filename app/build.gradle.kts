@@ -37,7 +37,7 @@ android {
 
     defaultConfig {
         applicationId = "com.zalith.renderer.radv.xclipse540"
-        minSdk = 26
+        minSdk = 34
         targetSdk = 35
         versionCode = 190
         versionName = "1.9.0-xclipse540"
@@ -58,9 +58,21 @@ android {
         resValues = true
     }
 
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = true
+        }
+        resources {
+            excludes += listOf(
+                "kotlin/**",
+                "META-INF/*.version",
+                "DebugProbesKt.bin"
+            )
         }
     }
 

@@ -95,7 +95,7 @@ static void write_runtime_icd_json(const char *dir, const char *cache_dir) {
     int n = snprintf(icd_path, sizeof(icd_path), "%s/radv_icd.aarch64.json", cache_dir);
     if (n < 0 || (size_t)n >= sizeof(icd_path)) return;
 
-    FILE *fp = fopen(icd_path, "wb");
+    FILE *fp = fopen(icd_path, "wbe");
     if (fp == NULL) {
         __android_log_print(ANDROID_LOG_WARN, BRIDGE_TAG, "Cannot write ICD manifest to %s", icd_path);
         return;
@@ -184,13 +184,13 @@ static void radv_xclipse_bootstrap_once(void) {
         }
     }
 
-    write_runtime_icd_json(g_self_dir, base_cache);
-
     const char *force_system = getenv("RADV_XCLIPSE_FORCE_SYSTEM");
     if (force_system != NULL && strcmp(force_system, "1") == 0) {
         __android_log_print(ANDROID_LOG_INFO, BRIDGE_TAG, "System Vulkan driver forced via RADV_XCLIPSE_FORCE_SYSTEM=1");
         return;
     }
+
+    write_runtime_icd_json(g_self_dir, base_cache);
 
     const char *existing_vk = getenv("VULKAN_PTR");
     if (existing_vk != NULL && existing_vk[0] != '\0') {

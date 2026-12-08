@@ -14,13 +14,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.R..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             @Suppress("DEPRECATION")
             window.setDecorFitsSystemWindows(false)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isNavigationBarContrastEnforced = false
-        }
+        window.isNavigationBarContrastEnforced = false
 
         val pad = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
@@ -65,27 +63,16 @@ class MainActivity : Activity() {
             setPadding(pad, pad, pad, pad)
             addView(content)
             setOnApplyWindowInsetsListener { view, insets ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val bars = insets.getInsets(
-                        WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
-                    )
-                    view.setPadding(
-                        pad + bars.left,
-                        pad + bars.top,
-                        pad + bars.right,
-                        pad + bars.bottom
-                    )
-                    WindowInsets.CONSUMED
-                } else {
-                    @Suppress("DEPRECATION")
-                    view.setPadding(
-                        pad + insets.systemWindowInsetLeft,
-                        pad + insets.systemWindowInsetTop,
-                        pad + insets.systemWindowInsetRight,
-                        pad + insets.systemWindowInsetBottom
-                    )
-                    insets
-                }
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                view.setPadding(
+                    pad + bars.left,
+                    pad + bars.top,
+                    pad + bars.right,
+                    pad + bars.bottom
+                )
+                WindowInsets.CONSUMED
             }
         }
 
