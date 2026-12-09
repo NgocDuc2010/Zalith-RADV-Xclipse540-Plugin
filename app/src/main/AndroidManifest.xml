@@ -23,6 +23,24 @@
             android:resource="@string/config" />
 
         <meta-data
+            android:name="title_pbb_stable"
+            android:resource="@string/title_pbb_stable" />
+        <meta-data
+            android:name="title_tex4k"
+            android:resource="@string/title_tex4k" />
+        <meta-data
+            android:name="title_glthread"
+            android:resource="@string/title_glthread" />
+        <meta-data
+            android:name="title_mesa_no_error"
+            android:resource="@string/title_mesa_no_error" />
+        <meta-data
+            android:name="title_vrs"
+            android:resource="@string/title_vrs" />
+        <meta-data
+            android:name="title_disable_delay_alu"
+            android:resource="@string/title_disable_delay_alu" />
+        <meta-data
             android:name="title_disable_dcc"
             android:resource="@string/title_disable_dcc" />
         <meta-data

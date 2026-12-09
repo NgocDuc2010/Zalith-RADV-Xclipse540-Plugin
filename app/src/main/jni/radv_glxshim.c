@@ -1,9 +1,9 @@
 #define _GNU_SOURCE
+#include "radv_env.h"
 #include "radv_nsbypass.h"
 
 #include <android/log.h>
 #include <dlfcn.h>
-#include <errno.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -11,12 +11,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #define BRIDGE_TAG "RADV-Xclipse540"
 #define RADV_DRIVER_SO "libvulkan_radeon.so"
 #define RADV_API_VERSION "1.4.368"
+#define RADV_BUILD_ID "1fb017b"
 
 typedef void *(*glx_get_proc_t)(const char *proc_name);
 
@@ -26,153 +26,56 @@ static glx_get_proc_t g_real_glx_get_proc = NULL;
 static char g_self_dir[PATH_MAX] = {0};
 static char g_mesa_dir[PATH_MAX] = {0};
 
-static bool extract_dir_from_path(const char *file_path, char *out, size_t out_len) {
-    if (file_path == NULL) return false;
-    const char *slash = strrchr(file_path, '/');
-    if (slash == NULL || slash == file_path) return false;
-    size_t dir_len = (size_t)(slash - file_path);
-    if (dir_len + 1u > out_len) return false;
-    memcpy(out, file_path, dir_len);
-    out[dir_len] = '\0';
-    return true;
-}
-
-static bool resolve_self_dir(char *out, size_t out_len) {
-    Dl_info info;
-    if (dladdr((void *)&resolve_self_dir, &info) == 0) return false;
-    return extract_dir_from_path(info.dli_fname, out, out_len);
-}
-
-static bool file_exists_in_dir(const char *dir, const char *name) {
-    if (dir == NULL || dir[0] == '\0') return false;
-    char path[PATH_MAX];
-    int n = snprintf(path, sizeof(path), "%s/%s", dir, name);
-    return n > 0 && (size_t)n < sizeof(path) && access(path, R_OK) == 0;
-}
-
-static bool resolve_mesa_dir(char *out, size_t out_len) {
-    if (file_exists_in_dir(g_self_dir, "libzink_dri.so")) {
-        int n = snprintf(out, out_len, "%s", g_self_dir);
-        return n > 0 && (size_t)n < out_len;
+static void *try_load_lib(const char *lib_name) {
+    const char *dirs[2] = { g_mesa_dir, g_self_dir };
+    for (size_t i = 0; i < 2; ++i) {
+        if (dirs[i][0] == '\0') continue;
+        char path[PATH_MAX];
+        int n = snprintf(path, sizeof(path), "%s/%s", dirs[i], lib_name);
+        if (n > 0 && (size_t)n < sizeof(path) && access(path, R_OK) == 0) {
+            void *h = dlopen(path, RTLD_LOCAL | RTLD_NOW);
+            if (h != NULL) return h;
+        }
     }
-    const char *host_dir = getenv("POJAV_NATIVEDIR");
-    if (file_exists_in_dir(host_dir, "libzink_dri.so") ||
-        file_exists_in_dir(host_dir, "libEGL_mesa.so")) {
-        int n = snprintf(out, out_len, "%s", host_dir);
-        return n > 0 && (size_t)n < out_len;
-    }
-    void *egl = dlopen("libEGL_mesa.so", RTLD_LOCAL | RTLD_NOW);
-    if (egl != NULL) {
-        void *sym = dlsym(egl, "eglGetDisplay");
-        Dl_info info;
-        bool ok = (sym != NULL && dladdr(sym, &info) != 0 &&
-                   extract_dir_from_path(info.dli_fname, out, out_len));
-        dlclose(egl);
-        if (ok) return true;
-    }
-    return false;
-}
-
-static bool ensure_dir(const char *path) {
-    if (path == NULL || path[0] == '\0') return false;
-    if (mkdir(path, 0755) == 0 || errno == EEXIST) return true;
-    return false;
-}
-
-static const char *resolve_base_cache_dir(void) {
-    const char *dir = getenv("TMPDIR");
-    if (dir != NULL && dir[0] != '\0') return dir;
-    dir = getenv("MESA_SHADER_CACHE_DIR");
-    if (dir != NULL && dir[0] != '\0') return dir;
-    dir = getenv("MESA_GLSL_CACHE_DIR");
-    if (dir != NULL && dir[0] != '\0') return dir;
-    return "/data/local/tmp";
-}
-
-static void write_runtime_icd_json(const char *dir, const char *cache_dir) {
-    if (dir == NULL || !ensure_dir(cache_dir)) return;
-    char icd_path[PATH_MAX];
-    int n = snprintf(icd_path, sizeof(icd_path), "%s/radv_icd.aarch64.json", cache_dir);
-    if (n < 0 || (size_t)n >= sizeof(icd_path)) return;
-
-    FILE *fp = fopen(icd_path, "wbe");
-    if (fp == NULL) {
-        __android_log_print(ANDROID_LOG_WARN, BRIDGE_TAG, "Cannot write ICD manifest to %s", icd_path);
-        return;
-    }
-    fprintf(
-        fp,
-        "{\n"
-        "    \"file_format_version\": \"1.0.0\",\n"
-        "    \"ICD\": {\n"
-        "        \"library_path\": \"%s/%s\",\n"
-        "        \"api_version\": \"%s\"\n"
-        "    }\n"
-        "}\n",
-        dir,
-        RADV_DRIVER_SO,
-        RADV_API_VERSION
-    );
-    fclose(fp);
-
-    setenv("VK_ICD_FILENAMES", icd_path, 1);
-    setenv("VK_DRIVER_FILES", icd_path, 1);
+    return dlopen(lib_name, RTLD_LOCAL | RTLD_NOW);
 }
 
 static void init_real_glxshim(void) {
-    if (g_self_dir[0] == '\0') resolve_self_dir(g_self_dir, sizeof(g_self_dir));
-    if (g_mesa_dir[0] == '\0') resolve_mesa_dir(g_mesa_dir, sizeof(g_mesa_dir));
+    if (g_self_dir[0] == '\0') radv_resolve_self_dir(g_self_dir, sizeof(g_self_dir));
+    if (g_mesa_dir[0] == '\0') radv_resolve_mesa_dir(g_self_dir, g_mesa_dir, sizeof(g_mesa_dir));
 
-    void *handle = NULL;
-    const char *dirs[2] = { g_mesa_dir, g_self_dir };
-    for (size_t i = 0; i < 2 && handle == NULL; ++i) {
-        if (dirs[i][0] == '\0') continue;
-        char path[PATH_MAX];
-        int n = snprintf(path, sizeof(path), "%s/libglxshim.so", dirs[i]);
-        if (n > 0 && (size_t)n < sizeof(path) && access(path, R_OK) == 0) {
-            handle = dlopen(path, RTLD_LOCAL | RTLD_NOW);
-        }
-    }
-    if (handle == NULL) {
-        handle = dlopen("libglxshim.so", RTLD_LOCAL | RTLD_NOW);
-    }
+    void *handle = try_load_lib("libglxshim.so");
     if (handle != NULL) {
         g_real_glx_get_proc = (glx_get_proc_t)dlsym(handle, "glXGetProcAddress");
+        if (g_real_glx_get_proc == NULL) dlclose(handle);
     }
     if (g_real_glx_get_proc == NULL) {
-        __android_log_print(ANDROID_LOG_ERROR, BRIDGE_TAG, "Failed to resolve glXGetProcAddress: %s", dlerror());
+        void *egl = try_load_lib("libEGL_mesa.so");
+        if (egl != NULL) {
+            g_real_glx_get_proc = (glx_get_proc_t)dlsym(egl, "eglGetProcAddress");
+            if (g_real_glx_get_proc == NULL) dlclose(egl);
+        }
+    }
+    if (g_real_glx_get_proc == NULL) {
+        __android_log_print(ANDROID_LOG_ERROR, BRIDGE_TAG, "Failed to resolve GLX/EGL proc loader: %s", dlerror());
     }
 }
 
 static void radv_xclipse_bootstrap_once(void) {
-    if (!resolve_self_dir(g_self_dir, sizeof(g_self_dir))) {
+    if (!radv_resolve_self_dir(g_self_dir, sizeof(g_self_dir))) {
         __android_log_print(ANDROID_LOG_ERROR, BRIDGE_TAG, "Failed to locate plugin nativeLibraryDir");
         return;
     }
 
-    const char *base_cache = resolve_base_cache_dir();
-    ensure_dir(base_cache);
-
-    char shader_cache[PATH_MAX];
-    const char *shader_cache_dir = base_cache;
-    int cn = snprintf(shader_cache, sizeof(shader_cache), "%s/radv_xclipse540_cache", base_cache);
-    if (cn > 0 && (size_t)cn < sizeof(shader_cache) && ensure_dir(shader_cache)) {
-        shader_cache_dir = shader_cache;
-    }
-
-    const bool has_mesa_dir = resolve_mesa_dir(g_mesa_dir, sizeof(g_mesa_dir));
+    const bool has_mesa_dir = radv_resolve_mesa_dir(g_self_dir, g_mesa_dir, sizeof(g_mesa_dir));
     const char *drivers_dir = has_mesa_dir ? g_mesa_dir : g_self_dir;
 
     setenv("LIBGL_DRIVERS_PATH", drivers_dir, 1);
     setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 0);
     setenv("GALLIUM_DRIVER", "zink", 0);
     setenv("MESA_ANDROID_NO_KMS_SWRAST", "1", 0);
-    setenv("MESA_SHADER_CACHE_DIR", shader_cache_dir, 1);
-    setenv("MESA_GLSL_CACHE_DIR", shader_cache_dir, 1);
-    setenv("MESA_SHADER_CACHE_MAX_SIZE", "512M", 0);
-    setenv("RADV_PERFTEST", "gpl", 0);
 
-    if (file_exists_in_dir(drivers_dir, "libEGL_mesa.so")) {
+    if (radv_file_exists_in_dir(drivers_dir, "libEGL_mesa.so")) {
         char egl_path[PATH_MAX];
         int en = snprintf(egl_path, sizeof(egl_path), "%s/libEGL_mesa.so", drivers_dir);
         if (en > 0 && (size_t)en < sizeof(egl_path)) {
@@ -180,6 +83,12 @@ static void radv_xclipse_bootstrap_once(void) {
             setenv("LIBEGL_NAME", egl_path, 1);
             if (getenv("SFPEW_LAYER") == NULL) {
                 setenv("SDL_EGL_LIBRARY", egl_path, 0);
+            } else {
+                __android_log_print(
+                    ANDROID_LOG_WARN,
+                    BRIDGE_TAG,
+                    "SFPEW_LAYER is active; disable SFPEW in Zalith Launcher 2 for optimal OpenGL 4.6 performance"
+                );
             }
         }
     }
@@ -190,7 +99,30 @@ static void radv_xclipse_bootstrap_once(void) {
         return;
     }
 
-    write_runtime_icd_json(g_self_dir, base_cache);
+    char pkg_cache_buf[PATH_MAX] = {0};
+    const char *base_cache = radv_resolve_base_cache_dir(pkg_cache_buf, sizeof(pkg_cache_buf));
+    radv_ensure_dir(base_cache);
+
+    char shader_cache[PATH_MAX];
+    const char *shader_cache_dir = base_cache;
+    int cn = snprintf(
+        shader_cache,
+        sizeof(shader_cache),
+        "%s/radv_xclipse540_cache_" RADV_BUILD_ID,
+        base_cache
+    );
+    if (cn > 0 && (size_t)cn < sizeof(shader_cache) && radv_ensure_dir(shader_cache)) {
+        shader_cache_dir = shader_cache;
+    }
+
+    setenv("MESA_SHADER_CACHE_DIR", shader_cache_dir, 1);
+    setenv("MESA_GLSL_CACHE_DIR", shader_cache_dir, 1);
+    setenv("MESA_SHADER_CACHE_MAX_SIZE", "512M", 0);
+    setenv("RADV_XCLIPSE_RBCLEAN", "0", 0);
+    setenv("RADV_XCLIPSE_DCC_SMALL", "0", 0);
+    setenv("RADV_XCLIPSE_FILTER3D", "0", 0);
+
+    radv_write_runtime_icd_json(g_self_dir, RADV_DRIVER_SO, RADV_API_VERSION, base_cache);
 
     const char *existing_vk = getenv("VULKAN_PTR");
     if (existing_vk != NULL && existing_vk[0] != '\0') {
@@ -206,7 +138,7 @@ static void radv_xclipse_bootstrap_once(void) {
         __android_log_print(
             ANDROID_LOG_INFO,
             BRIDGE_TAG,
-            "Activated RADV Xclipse 540 (%s/%s), mesa=%s, cache=%s, VULKAN_PTR=0x%s",
+            "Activated RADV Xclipse 540 [" RADV_BUILD_ID "] (%s/%s), mesa=%s, cache=%s, VULKAN_PTR=0x%s",
             g_self_dir,
             RADV_DRIVER_SO,
             drivers_dir,
@@ -229,9 +161,9 @@ static void radv_xclipse_bootstrap(void) {
 
 __attribute__((visibility("default"), used))
 void *glXGetProcAddress(const char *proc_name) {
+    if (proc_name == NULL) return NULL;
     pthread_once(&g_glx_once, init_real_glxshim);
-    if (g_real_glx_get_proc == NULL) return NULL;
-    return g_real_glx_get_proc(proc_name);
+    return (g_real_glx_get_proc != NULL) ? g_real_glx_get_proc(proc_name) : NULL;
 }
 
 __attribute__((visibility("default"), used))

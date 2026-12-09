@@ -16,7 +16,8 @@ static bool is_vulkan_hal_target(const char *filename) {
     if (filename == NULL) return false;
     const char *slash = strrchr(filename, '/');
     const char *base = (slash != NULL) ? (slash + 1) : filename;
-    return strncmp(base, "vulkan.", 7) == 0;
+    size_t len = strlen(base);
+    return len > 10 && strncmp(base, "vulkan.", 7) == 0 && strcmp(base + len - 3, ".so") == 0;
 }
 
 __attribute__((visibility("default"), used))
