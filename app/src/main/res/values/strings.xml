@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="plugin_status_summary">Zalith Launcher 2 Renderer Plugin\nTarget: Samsung Galaxy A56 (Exynos 1580 / Xclipse 540, RDNA 3)\nDriver: Mesa RADV 27.0.0-devel-lto (1fb017b, Vulkan 1.4.368) + Kopper Zink (GL 4.6)\nABI: arm64-v8a\nNote: Disable SFPEW when using OpenGL/Zink.</string>
-    <string name="title_pbb_stable">Use stable upstream binning (RADV_XCLIPSE_PBB=0, smoother chunks)</string>
-    <string name="title_tex4k">Enable 4KB 2D texture swizzle (Xclipse 540 vendor layout, +12–14% tex perf)</string>
+    <string name="plugin_status_summary">Zalith Launcher 2 Renderer Plugin\nTarget: Samsung Galaxy A56 (Exynos 1580 / Xclipse 540, RDNA 3)\nDriver: Mesa RADV 27.0.0-devel (1fb017b-x540 Custom Xclipse 540 Build, Vulkan 1.4.368) + Kopper Zink (GL 4.6)\nABI: arm64-v8a\nNote: Disable SFPEW when using OpenGL/Zink.</string>
     <string name="title_glthread">Enable Mesa GL multi-threading (mesa_glthread, faster OpenGL CPU)</string>
     <string name="title_mesa_no_error">Skip OpenGL error validation (MESA_NO_ERROR=1, lower CPU overhead)</string>
-    <string name="title_vrs">Variable-Rate Shading (2x1 sharper / 2x2 up to 28–66% faster heavy shaders)</string>
-    <string name="title_disable_delay_alu">Disable s_delay_alu shader hints (fallback if shader glitches occur)</string>
+    <string name="title_vrs">Variable-Rate Shading (2x1 sharper / 2x2 faster heavy shaders)</string>
+    <string name="title_enable_delay_alu">Enable experimental s_delay_alu scheduling (opt-in)</string>
+    <string name="title_enable_pbb">Enable experimental 32x64 PBB binner (opt-in)</string>
+    <string name="title_zink_flushsync">Force synchronous Zink submission (ZINK_DEBUG=flushsync, fix sync flicker)</string>
     <string name="title_disable_dcc">Disable full DCC compression (fix severe black/flickering textures)</string>
-    <string name="title_radv_log">Enable RADV Xclipse diagnostic logcat ([BUILD] Mesa 27.0.0-devel-lto)</string>
+    <string name="title_radv_log">Enable RADV Xclipse diagnostic logcat ([BUILD] Mesa 27.0.0-devel-lto-x540)</string>
 </resources>

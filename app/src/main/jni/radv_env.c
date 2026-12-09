@@ -95,7 +95,7 @@ const char *radv_resolve_base_cache_dir(char *fallback_buf, size_t buf_len) {
     };
     for (size_t i = 0; i < sizeof(kEnvKeys) / sizeof(kEnvKeys[0]); ++i) {
         const char *dir = getenv(kEnvKeys[i]);
-        if (dir != NULL && dir[0] != '\0' && radv_ensure_dir(dir)) return dir;
+        if (dir != NULL && strncmp(dir, "/data/", 6) == 0 && radv_ensure_dir(dir)) return dir;
     }
     int fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
@@ -109,12 +109,21 @@ const char *radv_resolve_base_cache_dir(char *fallback_buf, size_t buf_len) {
             char *colon = strchr(pkg, ':');
             if (colon != NULL) *colon = '\0';
             if (pkg[0] != '\0' && strchr(pkg, '/') == NULL) {
-                int n = snprintf(fallback_buf, buf_len, "/data/data/%s/cache", pkg);
+                unsigned user_id = (unsigned)(getuid() / 100000u);
+                int n = snprintf(fallback_buf, buf_len, "/data/user/%u/%s/cache", user_id, pkg);
+                if (n > 0 && (size_t)n < buf_len && radv_ensure_dir(fallback_buf)) {
+                    return fallback_buf;
+                }
+                n = snprintf(fallback_buf, buf_len, "/data/data/%s/cache", pkg);
                 if (n > 0 && (size_t)n < buf_len && radv_ensure_dir(fallback_buf)) {
                     return fallback_buf;
                 }
             }
         }
+    }
+    for (size_t i = 0; i < sizeof(kEnvKeys) / sizeof(kEnvKeys[0]); ++i) {
+        const char *dir = getenv(kEnvKeys[i]);
+        if (dir != NULL && dir[0] != '\0' && radv_ensure_dir(dir)) return dir;
     }
     return "/data/local/tmp";
 }

@@ -16,7 +16,7 @@
 #define BRIDGE_TAG "RADV-Xclipse540"
 #define RADV_DRIVER_SO "libvulkan_radeon.so"
 #define RADV_API_VERSION "1.4.368"
-#define RADV_BUILD_ID "1fb017b"
+#define RADV_BUILD_ID "1fb017b_x540_v2"
 
 typedef void *(*glx_get_proc_t)(const char *proc_name);
 
@@ -118,8 +118,14 @@ static void radv_xclipse_bootstrap_once(void) {
     setenv("MESA_SHADER_CACHE_DIR", shader_cache_dir, 1);
     setenv("MESA_GLSL_CACHE_DIR", shader_cache_dir, 1);
     setenv("MESA_SHADER_CACHE_MAX_SIZE", "512M", 0);
+    setenv("MESA_SHADER_CACHE_DISABLE", "false", 0);
+    setenv("MESA_GLSL_CACHE_DISABLE", "false", 0);
     setenv("RADV_XCLIPSE_RBCLEAN", "0", 0);
-    setenv("RADV_XCLIPSE_DCC_SMALL", "0", 0);
+    setenv("RADV_XCLIPSE_PBB", "0", 0);
+    setenv("RADV_XCLIPSE_ALTRBS", "1", 0);
+    setenv("RADV_XCLIPSE_PERFMOD", "4", 0);
+    setenv("RADV_XCLIPSE_DELAY_ALU", "0", 0);
+    setenv("RADV_XCLIPSE_TEX4K", "0", 0);
     setenv("RADV_XCLIPSE_FILTER3D", "0", 0);
 
     radv_write_runtime_icd_json(g_self_dir, RADV_DRIVER_SO, RADV_API_VERSION, base_cache);

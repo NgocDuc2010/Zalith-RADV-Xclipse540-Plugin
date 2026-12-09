@@ -39,8 +39,8 @@ android {
         applicationId = "com.zalith.renderer.radv.xclipse540"
         minSdk = 34
         targetSdk = 35
-        versionCode = 195
-        versionName = "1.9.5-xclipse540"
+        versionCode = 196
+        versionName = "1.9.5-x540"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -126,27 +126,18 @@ android {
                         normal("MESA_ANDROID_NO_KMS_SWRAST", "1")
                         normal("MESA_SHADER_CACHE_MAX_SIZE", "512M")
                         normal("MESA_SHADER_CACHE_DISABLE", "false")
+                        normal("MESA_GLSL_CACHE_DISABLE", "false")
                         normal("MESA_GL_VERSION_OVERRIDE", "4.6")
                         normal("MESA_GLSL_VERSION_OVERRIDE", "460")
                         normal("force_glsl_extensions_warn", "true")
                         normal("allow_higher_compat_version", "true")
                         normal("allow_glsl_extension_directive_midshader", "true")
                         normal("RADV_XCLIPSE_RBCLEAN", "0")
-                        normal("RADV_XCLIPSE_DCC_SMALL", "0")
+                        normal("RADV_XCLIPSE_ALTRBS", "1")
+                        normal("RADV_XCLIPSE_PERFMOD", "4")
                         normal("RADV_XCLIPSE_FILTER3D", "0")
+                        normal("RADV_XCLIPSE_TEX4K", "0")
 
-                        toggleable(
-                            key = "RADV_XCLIPSE_PBB",
-                            value = "0",
-                            toggle = true,
-                            title = RendererConfig.MetaString("title_pbb_stable"),
-                        )
-                        toggleable(
-                            key = "RADV_XCLIPSE_TEX4K",
-                            value = "1",
-                            toggle = true,
-                            title = RendererConfig.MetaString("title_tex4k"),
-                        )
                         toggleable(
                             key = "mesa_glthread",
                             value = "true",
@@ -170,9 +161,21 @@ android {
                         )
                         toggleable(
                             key = "RADV_XCLIPSE_DELAY_ALU",
-                            value = "0",
+                            value = "1",
                             toggle = false,
-                            title = RendererConfig.MetaString("title_disable_delay_alu"),
+                            title = RendererConfig.MetaString("title_enable_delay_alu"),
+                        )
+                        toggleable(
+                            key = "RADV_XCLIPSE_PBB",
+                            value = "1",
+                            toggle = false,
+                            title = RendererConfig.MetaString("title_enable_pbb"),
+                        )
+                        toggleable(
+                            key = "ZINK_DEBUG",
+                            value = "flushsync",
+                            toggle = false,
+                            title = RendererConfig.MetaString("title_zink_flushsync"),
                         )
                         toggleable(
                             key = "RADV_XCLIPSE_DCC",
@@ -196,7 +199,7 @@ android {
             manifestPlaceholders.putAll(legacyManifest {
                 displayName = pluginDisplayName
                 rendererName = pluginDisplayName
-                rendererLib = "libradv_glxshim.so"
+                rendererLib = "/libradv_glxshim.so"
                 eglLib = "libEGL_mesa.so"
                 minMCVer = ""
                 maxMCVer = ""
@@ -209,16 +212,19 @@ android {
                     "MESA_ANDROID_NO_KMS_SWRAST" to "1",
                     "MESA_SHADER_CACHE_MAX_SIZE" to "512M",
                     "MESA_SHADER_CACHE_DISABLE" to "false",
+                    "MESA_GLSL_CACHE_DISABLE" to "false",
                     "MESA_GL_VERSION_OVERRIDE" to "4.6",
                     "MESA_GLSL_VERSION_OVERRIDE" to "460",
                     "force_glsl_extensions_warn" to "true",
                     "allow_higher_compat_version" to "true",
                     "allow_glsl_extension_directive_midshader" to "true",
                     "RADV_XCLIPSE_RBCLEAN" to "0",
-                    "RADV_XCLIPSE_DCC_SMALL" to "0",
+                    "RADV_XCLIPSE_ALTRBS" to "1",
+                    "RADV_XCLIPSE_PERFMOD" to "4",
                     "RADV_XCLIPSE_FILTER3D" to "0",
                     "RADV_XCLIPSE_PBB" to "0",
-                    "RADV_XCLIPSE_TEX4K" to "1",
+                    "RADV_XCLIPSE_DELAY_ALU" to "0",
+                    "RADV_XCLIPSE_TEX4K" to "0",
                 )
                 boatEnv { putAll(commonEnv) }
                 pojavEnv { putAll(commonEnv) }

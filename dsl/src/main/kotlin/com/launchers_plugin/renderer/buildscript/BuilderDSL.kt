@@ -135,6 +135,9 @@ fun buildEnvs(
 inline fun <reified T> buildJsonValue(
     block: () -> T
 ): String {
-    val json = Json { ignoreUnknownKeys = true }
+    val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
     return json.encodeToString(block()).replace("\"", "\\\"")
 }
